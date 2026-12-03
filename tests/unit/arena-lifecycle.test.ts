@@ -111,7 +111,10 @@ vi.mock("@/db/index", () => ({
       insert: (table: unknown) => ({
         values: (rawValues: unknown) => {
           const rows = Array.isArray(rawValues) ? rawValues : [rawValues];
-          const applyInsert = (onConflictMode: "upsertSub" | "dedupeReplay" | "none") => {
+          const applyInsert = (
+            onConflictMode: "upsertSub" | "dedupeReplay" | "none",
+            updateSet?: Record<string, unknown>
+          ) => {
             if (table === submissions) {
               for (const r of rows as Array<Partial<SubmissionRow> & { questionId: number; participantId: number; stage: number }>) {
                 const existing = state.submissions.find(
@@ -136,17 +139,26 @@ vi.mock("@/db/index", () => ({
                   onConflictMode === "upsertSub" &&
                   existing.serverVerifiedAt === null
                 ) {
-                  existing.answerPayloadJson =
-                    r.answerPayloadJson ?? existing.answerPayloadJson;
-                  if (r.defenseAnswerJson !== undefined) {
+                  if (!updateSet || "answerPayloadJson" in updateSet) {
+                    existing.answerPayloadJson =
+                      r.answerPayloadJson ?? existing.answerPayloadJson;
+                  }
+                  if (
+                    (!updateSet || "defenseAnswerJson" in updateSet) &&
+                    r.defenseAnswerJson !== undefined
+                  ) {
                     existing.defenseAnswerJson = r.defenseAnswerJson;
                   }
-                  if (r.serverVerifiedAt !== undefined && r.serverVerifiedAt !== null) {
+                  if (
+                    (!updateSet || "serverVerifiedAt" in updateSet) &&
+                    r.serverVerifiedAt !== undefined &&
+                    r.serverVerifiedAt !== null
+                  ) {
                     existing.isCorrect = r.isCorrect ?? existing.isCorrect;
                     existing.scoreAwarded = r.scoreAwarded ?? existing.scoreAwarded;
                     existing.serverVerifiedAt = r.serverVerifiedAt;
                   }
-                  if (r.submittedAt) {
+                  if ((!updateSet || "submittedAt" in updateSet) && r.submittedAt) {
                     existing.submittedAt = r.submittedAt;
                   }
                 }
@@ -171,8 +183,11 @@ vi.mock("@/db/index", () => ({
           };
 
           return {
-            onDuplicateKeyUpdate: async () => {
-              applyInsert(table === submissions ? "upsertSub" : "dedupeReplay");
+            onDuplicateKeyUpdate: async (config?: { set?: Record<string, unknown> }) => {
+              applyInsert(
+                table === submissions ? "upsertSub" : "dedupeReplay",
+                config?.set
+              );
               return [{ affectedRows: rows.length }];
             },
             then: (
@@ -785,5 +800,159 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
     );
     expect(limitedRes.status).toBe(429);
     expect(limitedRes.headers.get("retry-after")).toBeTruthy();
+  });
+
+  it("preserves previously synced answerPayloadJson and defenseAnswerJson across partial syncs and partial final submit", async () => {
+    const { materializeQuestionForServer } = await import("@/lib/trial/variants");
+    const joinRoute = await import("@/app/api/join/route");
+    const syncRoute = await import("@/app/api/arena/sync/route");
+    const submitRoute = await import("@/app/api/arena/submit/route");
+
+    const joinRes = await joinRoute.POST(
+      new Request("http://localhost/api/join", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "10.4.0.1",
+        },
+        body: JSON.stringify({ token: rawToken }),
+      })
+    );
+    const cookie = extractCookieHeader(joinRes.headers.get("set-cookie"));
+
+    mockState.current!.participant!.currentStage = 3;
+    const stage3Q = mockState.current!.questions.find((q) => q.stage === 3)!;
+    const serverSpec = materializeQuestionForServer(
+      stage3Q,
+      mockState.current!.participant!.variantSeed
+    );
+
+    const validStage3Code = `
+      function ${serverSpec.entryFunctionName}(visits, opts = {}) {
+        const page = Number.isInteger(opts.page) && opts.page > 0 ? opts.page : 1;
+        const pageSize = Number.isInteger(opts.pageSize) && opts.pageSize > 0 ? opts.pageSize : 10;
+        const filtered = visits.filter((v) => {
+          if (v.status !== "completed") return false;
+          if (opts.department && v.department !== opts.department) return false;
+          if (typeof opts.minFee === "number" && v.feeIdr < opts.minFee) return false;
+          return true;
+        });
+        const sorted = [...filtered].sort((a, b) => {
+          if (b.feeIdr !== a.feeIdr) return b.feeIdr - a.feeIdr;
+          return a.id - b.id;
+        });
+        const offset = (page - 1) * pageSize;
+        const total = sorted.length;
+        return {
+          items: sorted.slice(offset, offset + pageSize),
+          total,
+          page,
+          totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+        };
+      }
+    `;
+
+    // 1. First sync saves both code and defenseAnswer
+    const syncBothRes = await syncRoute.POST(
+      new Request("http://localhost/api/arena/sync", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie,
+        },
+        body: JSON.stringify({
+          drafts: [
+            {
+              questionId: stage3Q.id,
+              answerPayload: { code: validStage3Code },
+              defenseAnswer: { selectedOption: serverSpec.defenseCorrectAnswer },
+            },
+          ],
+        }),
+      })
+    );
+    expect(syncBothRes.status).toBe(200);
+
+    // 2. Partial sync updating ONLY code (omitting defenseAnswer) must preserve defenseAnswerJson
+    const syncCodeOnlyRes = await syncRoute.POST(
+      new Request("http://localhost/api/arena/sync", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie,
+        },
+        body: JSON.stringify({
+          drafts: [
+            {
+              questionId: stage3Q.id,
+              answerPayload: { code: `${validStage3Code}\n// edited` },
+            },
+          ],
+        }),
+      })
+    );
+    expect(syncCodeOnlyRes.status).toBe(200);
+
+    const savedAfterCodeSync = mockState.current!.submissions.find(
+      (s) => s.questionId === stage3Q.id
+    );
+    expect(savedAfterCodeSync?.defenseAnswerJson).toEqual({
+      selectedOption: serverSpec.defenseCorrectAnswer,
+    });
+
+    // 3. Partial sync updating ONLY defenseAnswer (omitting answerPayload) must preserve answerPayloadJson
+    const syncDefenseOnlyRes = await syncRoute.POST(
+      new Request("http://localhost/api/arena/sync", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie,
+        },
+        body: JSON.stringify({
+          drafts: [
+            {
+              questionId: stage3Q.id,
+              defenseAnswer: { selectedOption: "A" },
+            },
+          ],
+        }),
+      })
+    );
+    expect(syncDefenseOnlyRes.status).toBe(200);
+    expect(savedAfterCodeSync?.answerPayloadJson).toEqual({
+      code: `${validStage3Code}\n// edited`,
+    });
+
+    // 4. Final submit sends ONLY defenseAnswer (omitting answerPayload) -> must preserve synced code and grade both
+    const submitRes = await submitRoute.POST(
+      new Request("http://localhost/api/arena/submit", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie,
+        },
+        body: JSON.stringify({
+          answers: [
+            {
+              questionId: stage3Q.id,
+              defenseAnswer: { selectedOption: serverSpec.defenseCorrectAnswer },
+            },
+          ],
+        }),
+      })
+    );
+    expect(submitRes.status).toBe(200);
+
+    const finalSub = mockState.current!.submissions.find(
+      (s) => s.questionId === stage3Q.id
+    );
+    expect(finalSub?.answerPayloadJson).toEqual({
+      code: `${validStage3Code}\n// edited`,
+    });
+    expect(finalSub?.defenseAnswerJson).toEqual({
+      selectedOption: serverSpec.defenseCorrectAnswer,
+    });
+    expect(finalSub?.scoreAwarded).toBe(stage3Q.points);
+    expect(mockState.current!.participant!.stage3Score).toBe(stage3Q.points);
   });
 });

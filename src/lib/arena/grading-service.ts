@@ -121,7 +121,9 @@ export async function gradeAndPersistQuestions(params: {
     } else {
       const incoming = incomingByQuestionId.get(question.id);
       const answerPayloadJson =
-        incoming?.answerPayload ?? existing?.answerPayloadJson ?? {};
+        incoming?.answerPayload !== undefined
+          ? incoming.answerPayload
+          : (existing?.answerPayloadJson ?? {});
       const defenseAnswerJson =
         incoming?.defenseAnswer !== undefined
           ? (incoming.defenseAnswer ?? null)

@@ -137,7 +137,7 @@ export async function POST(request: Request) {
           participantId: participant.id,
           questionId: draft.questionId,
           stage: q.stage,
-          answerPayloadJson: draft.answerPayload,
+          answerPayloadJson: draft.answerPayload ?? {},
           defenseAnswerJson: draft.defenseAnswer ?? null,
           isCorrect: false,
           scoreAwarded: 0,
@@ -146,8 +146,16 @@ export async function POST(request: Request) {
         })
         .onDuplicateKeyUpdate({
           set: {
-            answerPayloadJson: sql`IF(server_verified_at IS NULL, VALUES(answer_payload_json), answer_payload_json)`,
-            defenseAnswerJson: sql`IF(server_verified_at IS NULL, VALUES(defense_answer_json), defense_answer_json)`,
+            ...(draft.answerPayload !== undefined
+              ? {
+                  answerPayloadJson: sql`IF(server_verified_at IS NULL, VALUES(answer_payload_json), answer_payload_json)`,
+                }
+              : {}),
+            ...(draft.defenseAnswer !== undefined
+              ? {
+                  defenseAnswerJson: sql`IF(server_verified_at IS NULL, VALUES(defense_answer_json), defense_answer_json)`,
+                }
+              : {}),
             submittedAt: sql`IF(server_verified_at IS NULL, VALUES(submitted_at), submitted_at)`,
           },
         });

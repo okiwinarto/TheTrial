@@ -20,7 +20,7 @@ export const joinRequestSchema = z.object({
 
 export const syncDraftItemSchema = z.object({
   questionId: z.number().int().positive(),
-  answerPayload: z.record(z.string(), z.unknown()),
+  answerPayload: z.record(z.string(), z.unknown()).optional(),
   defenseAnswer: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
@@ -48,7 +48,7 @@ export const arenaSyncSchema = z.object({
 
 export const candidateAnswerInputSchema = z.object({
   questionId: z.number().int().positive(),
-  answerPayload: z.record(z.string(), z.unknown()).optional().default({}),
+  answerPayload: z.record(z.string(), z.unknown()).optional(),
   defenseAnswer: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
