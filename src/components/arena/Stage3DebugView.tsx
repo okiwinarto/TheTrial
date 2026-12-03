@@ -38,7 +38,12 @@ export interface Stage3DebugViewProps {
   codeLockedByQuestion: Record<number, boolean>;
   defenseByQuestion: Record<number, ChoiceId | undefined>;
   defenseLockedByQuestion: Record<number, boolean>;
-  onChangeCode: (questionId: number, prevCode: string, nextCode: string) => void;
+  onChangeCode: (
+    questionId: number,
+    prevCode: string,
+    nextCode: string,
+    options?: { isReset?: boolean }
+  ) => void;
   onLockCode: (questionId: number) => Promise<void>;
   onSelectDefense: (questionId: number, choice: ChoiceId) => void;
   onCompleteDefense: (questionId: number) => Promise<void>;
@@ -79,6 +84,7 @@ export function Stage3DebugView({
   const [defenseSecondsLeft, setDefenseSecondsLeft] = useState(
     DEFENSE_DURATION_SEC
   );
+  const [lockingQuestionId, setLockingQuestionId] = useState<number | null>(null);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const activeWorkerRef = useRef<Worker | null>(null);
   const activeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -247,11 +253,18 @@ export function Stage3DebugView({
   };
 
   const handleTriggerDefense = async () => {
-    await onLockCode(question.id);
-    if (!isDefenseLocked) {
-      defenseExpiresAtMsRef.current = Date.now() + DEFENSE_DURATION_SEC * 1000;
-      setDefenseSecondsLeft(DEFENSE_DURATION_SEC);
-      setDefenseModalQuestionId(question.id);
+    if (lockingQuestionId !== null || isSubmitting) return;
+    const qid = question.id;
+    setLockingQuestionId(qid);
+    try {
+      await onLockCode(qid);
+      if (!isDefenseLocked) {
+        defenseExpiresAtMsRef.current = Date.now() + DEFENSE_DURATION_SEC * 1000;
+        setDefenseSecondsLeft(DEFENSE_DURATION_SEC);
+        setDefenseModalQuestionId(qid);
+      }
+    } finally {
+      setLockingQuestionId((prev) => (prev === qid ? null : prev));
     }
   };
 
@@ -421,7 +434,9 @@ export function Stage3DebugView({
                   <button
                     type="button"
                     onClick={() =>
-                      onChangeCode(question.id, currentCode, question.code ?? "")
+                      onChangeCode(question.id, currentCode, question.code ?? "", {
+                        isReset: true,
+                      })
                     }
                     className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
@@ -486,14 +501,17 @@ export function Stage3DebugView({
             {!isDefenseLocked && (
               <button
                 type="button"
+                disabled={lockingQuestionId === question.id || isSubmitting}
                 onClick={() => void handleTriggerDefense()}
-                className="inline-flex items-center gap-1.5 rounded border border-[var(--status-warn)]/50 bg-[var(--status-warn)]/15 px-3.5 py-1.5 font-mono text-xs font-semibold text-[var(--status-warn)] transition-colors hover:bg-[var(--status-warn)]/25"
+                className="inline-flex items-center gap-1.5 rounded border border-[var(--status-warn)]/50 bg-[var(--status-warn)]/15 px-3.5 py-1.5 font-mono text-xs font-semibold text-[var(--status-warn)] transition-colors hover:bg-[var(--status-warn)]/25 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Lock className="h-3.5 w-3.5" />
                 <span>
-                  {isCodeLocked
-                    ? "Open 45s Code Defense"
-                    : "Lock Code & Start 45s Defense"}
+                  {lockingQuestionId === question.id
+                    ? "Locking Code..."
+                    : isCodeLocked
+                      ? "Open 45s Code Defense"
+                      : "Lock Code & Start 45s Defense"}
                 </span>
               </button>
             )}

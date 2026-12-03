@@ -37,6 +37,22 @@ describe("BurstTypingTracker", () => {
       text = next;
     }
   });
+
+  it("resets question window and idle baseline cleanly on template/code reset", () => {
+    const tracker = new BurstTypingTracker();
+    expect(tracker.recordTextChange(3, "", "SELECT 1", 1000).detected).toBe(false);
+
+    // 20s idle gap -> resetTracker clears idle baseline without triggering burst
+    tracker.resetTracker(3, 21_000);
+    const afterReset = tracker.recordTextChange(
+      3,
+      "-- template\n".repeat(6),
+      "-- template\n".repeat(6) + "SELECT * FROM visits",
+      21_400
+    );
+    expect(afterReset.detected).toBe(false);
+    expect(afterReset.idleBeforeMs).toBeLessThanOrEqual(400);
+  });
 });
 
 describe("AntiCheatMonitor telemetry & canary handling", () => {
@@ -173,6 +189,26 @@ describe("AntiCheatMonitor telemetry & canary handling", () => {
     const events = monitor.peekQueuedEvents();
     expect(events).toHaveLength(2);
     expect(events.every((e) => e.eventType === "canary_triggered")).toBe(true);
+
+    monitor.detach();
+  });
+
+  it("does not enqueue burst_typing_anomaly when resetTracker is used after >15s idle", () => {
+    const onHighSeverityFlush = vi.fn();
+    const monitor = new AntiCheatMonitor({
+      enabled: true,
+      onHighSeverityFlush,
+    });
+    monitor.attach();
+
+    monitor.recordEditorInput(7, "", "a", 1000);
+    // 20s later, user clicks Reset Template / Reset Buggy Code (restores >60 chars)
+    monitor.resetTracker(7, 21_000);
+    // Followed immediately by normal short edits
+    monitor.recordEditorInput(7, "x".repeat(80), "x".repeat(90), 21_300);
+
+    expect(monitor.peekQueuedEvents()).toHaveLength(0);
+    expect(onHighSeverityFlush).not.toHaveBeenCalled();
 
     monitor.detach();
   });

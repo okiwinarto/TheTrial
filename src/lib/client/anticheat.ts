@@ -91,6 +91,15 @@ export class BurstTypingTracker {
 
     return { detected: false, charsAdded: charsDelta, idleBeforeMs: win.idleBeforeMs };
   }
+
+  /**
+   * Clears any open burst window and resets the idle baseline for `questionId`
+   * (used when resetting an editor to its starter template).
+   */
+  resetTracker(questionId: number, nowMs = Date.now()): void {
+    this.windowByQuestion.delete(questionId);
+    this.lastActivityByQuestion.set(questionId, nowMs);
+  }
 }
 
 function isDevtoolsOrForbiddenShortcut(e: KeyboardEvent): boolean {
@@ -273,6 +282,14 @@ export class AntiCheatMonitor {
         "Unusual rapid text insertion detected and recorded."
       );
     }
+  }
+
+  /**
+   * Resets burst-typing tracking for `questionId` without enqueuing an anomaly
+   * when resetting an editor back to its template.
+   */
+  resetTracker(questionId: number, nowMs = Date.now()): void {
+    this.burstTracker.resetTracker(questionId, nowMs);
   }
 
   private enqueue(

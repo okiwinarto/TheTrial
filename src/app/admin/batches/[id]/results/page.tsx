@@ -3,13 +3,13 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Award,
   CheckCircle2,
   Download,
   Eye,
   Printer,
   Search,
   ShieldAlert,
-  Sparkles,
   X,
   XCircle,
 } from "lucide-react";
@@ -316,7 +316,7 @@ export default function AdminBatchResultsPage() {
                   : "border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 text-[var(--status-clean)] hover:opacity-90"
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Award className="h-3.5 w-3.5" />
               Top 10 Clean
             </button>
 

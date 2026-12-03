@@ -19,7 +19,12 @@ import type { ClientStage2QuestionPayload } from "@/lib/trial/variants";
 export interface Stage2SqlViewProps {
   questions: ClientStage2QuestionPayload[];
   sqlByQuestion: Record<number, string>;
-  onChangeSql: (questionId: number, prevSql: string, nextSql: string) => void;
+  onChangeSql: (
+    questionId: number,
+    prevSql: string,
+    nextSql: string,
+    options?: { isReset?: boolean }
+  ) => void;
   onSubmitStage: () => Promise<void>;
   isSubmitting: boolean;
 }
@@ -198,7 +203,11 @@ export function Stage2SqlView({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onChangeSql(question.id, currentSql, question.code ?? "")}
+                  onClick={() =>
+                    onChangeSql(question.id, currentSql, question.code ?? "", {
+                      isReset: true,
+                    })
+                  }
                   className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   Reset Template

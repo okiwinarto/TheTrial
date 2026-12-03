@@ -28,26 +28,13 @@ npm run build
 npm audit --omit=dev
 ```
 
-Verify the standalone bundle includes traced assets and copy static/public **contents** (not the folders themselves, because `.next/standalone/public/` may already exist from traced WASM files—copying the folder into an existing directory nests `/public/public/workers/debug-runner.js` and breaks worker loading):
-
-```powershell
-# Windows (PowerShell): copy folder contents into .next/standalone
-New-Item -ItemType Directory -Force -Path ".next/standalone/.next/static", ".next/standalone/public" | Out-Null
-Copy-Item ".next/static/*" ".next/standalone/.next/static/" -Recurse -Force
-Copy-Item "public/*" ".next/standalone/public/" -Recurse -Force
-```
-
-```bash
-# Linux / macOS (Bash): copy folder contents into .next/standalone
-mkdir -p .next/standalone/.next/static .next/standalone/public
-cp -R .next/static/. .next/standalone/.next/static/
-cp -R public/. .next/standalone/public/
-```
+`npm run build` automatically executes `scripts/copy-wasm.mjs` before `next build --webpack` and `scripts/copy-standalone-assets.mjs` afterward to recursively merge the **contents** of `.next/static` into `.next/standalone/.next/static` and `public` into `.next/standalone/public` (preserving traced files with zero `public/public` nesting).
 
 Confirm these paths exist directly (without a nested `public/public` or `static/static` directory):
 - `.next/standalone/.next/static/`
 - `.next/standalone/public/wasm/sql-wasm.wasm`
 - `.next/standalone/public/workers/debug-runner.js`
+- `.next/standalone/src/lib/grading/stage2-worker-script.mjs`
 - `.next/standalone/src/lib/grading/stage3-worker-script.mjs`
 
 Run live verification against local MySQL (`127.0.0.1:3306`):
@@ -112,15 +99,17 @@ Apply environment variables to the Hostinger Node.js app for `thetrial.okiwinart
    - `nodeVersion`: `22`
    - Build command: `npm run build`
    - Start command: `node .next/standalone/server.js`
-3. If deploying prebuilt standalone artifacts manually, copy the **contents** of `.next/static` (`*` in PowerShell / `/.` in Unix `cp -R`) into `.next/standalone/.next/static/` and the **contents** of `public` into `.next/standalone/public/` before starting `node .next/standalone/server.js` (avoid copying the `public` directory itself into an already-existing `.next/standalone/public/`, which creates a nested `public/public/workers/debug-runner.js`).
+3. `npm run build` automatically runs `scripts/copy-standalone-assets.mjs` to merge `.next/static` and `public` contents into `.next/standalone/` (preserving traced files without creating nested `public/public` directories).
 
 ---
 
-## 6. LiteSpeed `/api/*` No-Cache Bypass & SSL HTTPS Redirect
+## 6. LiteSpeed `/api/*` No-Cache Bypass, Proxy IP & SSL HTTPS Redirect
 
 1. **SSL & HTTPS Redirect:**
    - Enable Let's Encrypt SSL and **Force HTTPS** for `thetrial.okiwinarto.com` in hPanel (`SSL` / `Cloudflare`).
    - Production cookies (`trial_admin`, `trial_participant`) are issued with `HttpOnly`, `SameSite=Lax`, and `Secure` (`NODE_ENV === "production"`), so HTTPS is mandatory.
+2. **Proxy Client IP Resolution:**
+   - Rate-limited endpoints resolve client IPs via `cf-connecting-ip`, then `x-real-ip`, and finally the rightmost valid `x-forwarded-for` entry appended by the reverse proxy (Cloudflare / LiteSpeed).
 2. **LiteSpeed `/api/*` Cache Bypass:**
    - `next.config.mjs` and all route handlers (`jsonNoStore` / `textNoStore`) emit `Cache-Control: no-store, max-age=0` on `/api/:path*`.
    - In hPanel LiteSpeed Cache / `.htaccess` rules for `thetrial.okiwinarto.com`, ensure LiteSpeed does not cache API routes or SSE/polling responses:

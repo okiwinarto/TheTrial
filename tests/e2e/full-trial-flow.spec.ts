@@ -402,15 +402,15 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
       await expect(
         dialog.getByLabel("Replay timeline scrubber")
       ).toBeVisible();
-      await expect(dialog.getByText(/Events \d+\/\d+/)).toBeVisible();
+      await expect(dialog.getByText(/Events \d+\/[1-9]\d*/)).toBeVisible();
 
       const playButton = dialog.getByRole("button", {
         name: "Play",
         exact: true,
       });
-      if (await playButton.isEnabled()) {
-        await playButton.click();
-      }
+      await expect(playButton).toBeEnabled();
+      await playButton.click();
+      await expect(dialog.getByText(/Events [1-9]\d*\/[1-9]\d*/)).toBeVisible();
 
       await dialog
         .getByRole("button", { name: "Close deep dive drawer" })

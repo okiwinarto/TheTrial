@@ -184,60 +184,75 @@ export async function POST(request: Request) {
         });
     }
 
-    let trustScore = participant.trustScore;
-    if (parsed.data.integrityEvents.length > 0) {
-      await db.insert(integrityEvents).values(
-        parsed.data.integrityEvents.map((ev) => {
-          const { deduction, severity } = calculateIntegrityDeduction(
-            ev.eventType,
-            ev.durationMs
-          );
-          return {
-            participantId: participant.id,
-            batchId: participant.batchId,
-            eventType: ev.eventType,
-            severity,
-            durationMs: ev.durationMs,
-            deduction,
-            metadataJson: ev.metadata ?? null,
-          };
-        })
-      );
-
-      const [sumRow] = await db
-        .select({
-          totalDeduction: sql<number>`COALESCE(SUM(${integrityEvents.deduction}), 0)`,
-        })
-        .from(integrityEvents)
-        .where(eq(integrityEvents.participantId, participant.id));
-
-      const totalDeduction = Number(sumRow?.totalDeduction ?? 0);
-      trustScore = Math.max(0, Math.min(100, 100 - totalDeduction));
-    }
-
     const nextStatus =
       batchSnapshot.status === "running" &&
       (participant.status === "lobby" || participant.status === "not_joined")
         ? "in_progress"
         : participant.status;
 
-    await db
-      .update(participants)
-      .set({
-        trustScore,
-        lastSeenAt: now,
-        status: nextStatus,
-        startedAt:
-          nextStatus === "in_progress"
-            ? (participant.startedAt ?? now)
-            : participant.startedAt,
-      })
-      .where(
-        and(
-          eq(participants.id, participant.id),
-          sql`${participants.status} NOT IN ('frozen', 'submitted')`
-        )
-      );
+    const baseParticipantPatch = {
+      lastSeenAt: now,
+      status: nextStatus,
+      startedAt:
+        nextStatus === "in_progress"
+          ? (participant.startedAt ?? now)
+          : participant.startedAt,
+    };
+
+    const participantGuardWhere = and(
+      eq(participants.id, participant.id),
+      sql`${participants.status} NOT IN ('frozen', 'submitted')`
+    );
+
+    let trustScore = participant.trustScore;
+    if (parsed.data.integrityEvents.length > 0) {
+      trustScore = await db.transaction(async (tx) => {
+        // Lock the participant row first so concurrent integrity syncs serialize cleanly
+        await tx
+          .update(participants)
+          .set({ lastSeenAt: now })
+          .where(participantGuardWhere);
+
+        await tx.insert(integrityEvents).values(
+          parsed.data.integrityEvents.map((ev) => {
+            const { deduction, severity } = calculateIntegrityDeduction(
+              ev.eventType,
+              ev.durationMs
+            );
+            return {
+              participantId: participant.id,
+              batchId: participant.batchId,
+              eventType: ev.eventType,
+              severity,
+              durationMs: ev.durationMs,
+              deduction,
+              metadataJson: ev.metadata ?? null,
+            };
+          })
+        );
+
+        await tx
+          .update(participants)
+          .set({
+            ...baseParticipantPatch,
+            trustScore: sql`GREATEST(0, LEAST(100, 100 - COALESCE((SELECT SUM(${integrityEvents.deduction}) FROM ${integrityEvents} WHERE ${integrityEvents.participantId} = ${participant.id}), 0)))`,
+          })
+          .where(participantGuardWhere);
+
+        const [updatedRow] = await tx
+          .select({ trustScore: participants.trustScore })
+          .from(participants)
+          .where(eq(participants.id, participant.id))
+          .limit(1);
+
+        return Number(updatedRow?.trustScore ?? participant.trustScore);
+      });
+    } else {
+      await db
+        .update(participants)
+        .set(baseParticipantPatch)
+        .where(participantGuardWhere);
+    }
 
     return jsonNoStore({
       frozen: false,

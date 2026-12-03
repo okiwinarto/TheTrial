@@ -8,6 +8,7 @@ import {
   validateReadOnlySql,
   gradeStage2Sql,
   resolveSqlWasmPath,
+  shutdownStage2WorkerPool,
 } from "@/lib/grading/stage2-sql";
 import {
   gradeStage3Debugging,
@@ -15,7 +16,7 @@ import {
 } from "@/lib/grading/stage3-pool";
 
 afterAll(async () => {
-  await shutdownStage3WorkerPool();
+  await Promise.all([shutdownStage2WorkerPool(), shutdownStage3WorkerPool()]);
 });
 
 describe("server-side graders and sandboxes", () => {
@@ -101,6 +102,31 @@ describe("server-side graders and sandboxes", () => {
     expect(res.error).toMatch(/500/);
   });
 
+  it("terminates runaway Stage 2 WITH RECURSIVE queries cleanly in worker pool with 0 pts", async () => {
+    const q2 = getDefaultBatchQuestions().find((q) => q.stage === 2)!;
+    const spec = materializeQuestionForServer({ ...q2, id: 22 }, 777);
+    const runawaySql = `
+      WITH RECURSIVE seq(x) AS (
+        SELECT 1
+        UNION ALL
+        SELECT x + 1 FROM seq
+      )
+      SELECT 'Poli Umum' AS department, COUNT(*) AS total_visits, SUM(x) AS total_revenue FROM seq
+    `;
+
+    const started = Date.now();
+    const res = await gradeStage2Sql(spec, runawaySql);
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(res.isCorrect).toBe(false);
+    expect(res.scoreAwarded).toBe(0);
+    expect(res.error).toBe("SQL query timed out.");
+
+    // Pool recovers cleanly for subsequent valid SQL grading
+    const followUp = await gradeStage2Sql(spec, spec.referenceSql!);
+    expect(followUp.isCorrect).toBe(true);
+    expect(followUp.scoreAwarded).toBe(17.5);
+  });
+
   it("Review Focus #1: terminates infinite loops & blocks prototype/process escapes in <= 600ms, supports partial credit & gated Defense", async () => {
     const q3 = getDefaultBatchQuestions().find((q) => q.stage === 3)!;
     const spec = materializeQuestionForServer({ ...q3, id: 3 }, 555);
@@ -140,6 +166,24 @@ describe("server-side graders and sandboxes", () => {
     );
     expect(globalProbeRes.debuggingScore).toBe(0);
     expect(globalProbeRes.defenseScore).toBe(0);
+
+    const nullProtoThrowRes = await gradeStage3Debugging(
+      spec,
+      `function ${spec.entryFunctionName}(){ throw Object.create(null); }`,
+      spec.defenseCorrectAnswer
+    );
+    expect(nullProtoThrowRes.timedOut).toBe(false);
+    expect(nullProtoThrowRes.debuggingScore).toBe(0);
+    expect(nullProtoThrowRes.error).toBeTruthy();
+
+    const toxicToStringThrowRes = await gradeStage3Debugging(
+      spec,
+      `function ${spec.entryFunctionName}(){ throw { toString(){ throw new Error("toxic"); } }; }`,
+      spec.defenseCorrectAnswer
+    );
+    expect(toxicToStringThrowRes.timedOut).toBe(false);
+    expect(toxicToStringThrowRes.debuggingScore).toBe(0);
+    expect(toxicToStringThrowRes.error).toBeTruthy();
   });
 
   it("grades valid Stage 3 full pass, partial credit, gated defense, and concurrent pool recovery", async () => {

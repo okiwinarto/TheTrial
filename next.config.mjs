@@ -4,6 +4,7 @@ const nextConfig = {
   serverExternalPackages: ["sql.js"],
   outputFileTracingIncludes: {
     "/**/*": [
+      "./src/lib/grading/stage2-worker-script.mjs",
       "./src/lib/grading/stage3-worker-script.mjs",
       "./public/wasm/sql-wasm.wasm",
     ],

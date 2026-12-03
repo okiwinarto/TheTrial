@@ -12,6 +12,7 @@ import {
   rescaleStage3Points,
   resolveBatchTransition,
 } from "@/lib/validation/admin-schemas";
+import { getClientIp } from "@/lib/api/http";
 import { resetInMemoryRateLimits } from "@/lib/rate-limit";
 import { getDefaultBatchQuestions } from "@/lib/seed/default-questions";
 import { materializeQuestionForClient, materializeQuestionForServer } from "@/lib/trial/variants";
@@ -448,5 +449,62 @@ describe("admin API schemas and lifecycle guards", () => {
     expect(healthJson.ok).toBe(false);
     expect(JSON.stringify(healthJson)).not.toContain("DATABASE_URL");
     expect(JSON.stringify(healthJson)).not.toContain("Error:");
+  });
+
+  it("extracts client IP safely: prefers cf-connecting-ip / x-real-ip, then rightmost valid x-forwarded-for", () => {
+    expect(
+      getClientIp(
+        new Request("http://localhost/api/join", {
+          headers: {
+            "cf-connecting-ip": "203.0.113.10",
+            "x-real-ip": "198.51.100.20",
+            "x-forwarded-for": "1.1.1.1, 2.2.2.2",
+          },
+        })
+      )
+    ).toBe("203.0.113.10");
+
+    expect(
+      getClientIp(
+        new Request("http://localhost/api/join", {
+          headers: {
+            "x-real-ip": "198.51.100.20",
+            "x-forwarded-for": "1.1.1.1, 2.2.2.2",
+          },
+        })
+      )
+    ).toBe("198.51.100.20");
+
+    expect(
+      getClientIp(
+        new Request("http://localhost/api/join", {
+          headers: {
+            "x-forwarded-for": "9.9.9.9, spoofed-entry, 203.0.113.55, invalid",
+          },
+        })
+      )
+    ).toBe("203.0.113.55");
+
+    expect(
+      getClientIp(
+        new Request("http://localhost/api/join", {
+          headers: {
+            "x-forwarded-for": "2001:db8::1, 2001:db8::2",
+          },
+        })
+      )
+    ).toBe("2001:db8::2");
+
+    expect(
+      getClientIp(
+        new Request("http://localhost/api/join", {
+          headers: {
+            "x-forwarded-for": "not-an-ip",
+          },
+        })
+      )
+    ).toBe("unknown");
+
+    expect(getClientIp(new Request("http://localhost/api/join"))).toBe("unknown");
   });
 });

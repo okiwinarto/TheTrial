@@ -105,6 +105,7 @@ class CookieClient {
 
   async request(path, options = {}) {
     const headers = new Headers(options.headers || {});
+    headers.set("X-Real-IP", this.clientIp);
     headers.set("X-Forwarded-For", this.clientIp);
     const cookie = this.cookieHeader();
     if (cookie) {

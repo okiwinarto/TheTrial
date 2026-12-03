@@ -34,9 +34,39 @@ function deepEqual(a, b) {
 }
 
 function isVmTimeoutError(err) {
-  if (!err || typeof err !== "object") return false;
-  if (err.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return true;
-  return typeof err.message === "string" && /timed out/i.test(err.message);
+  try {
+    if (!err || typeof err !== "object") return false;
+    if (err.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return true;
+    return typeof err.message === "string" && /timed out/i.test(err.message);
+  } catch {
+    return false;
+  }
+}
+
+function safeExtractErrorMessage(err) {
+  try {
+    if (err instanceof Error) {
+      return typeof err.message === "string" ? err.message : "Runtime error";
+    }
+    if (typeof err === "string") {
+      return err;
+    }
+    if (err && typeof err === "object" && "message" in err) {
+      const msg = err.message;
+      if (typeof msg === "string") return msg;
+    }
+    return String(err);
+  } catch {
+    return "Unserializable error thrown by candidate code";
+  }
+}
+
+function isSyntaxErrorSafe(err) {
+  try {
+    return err instanceof SyntaxError;
+  } catch {
+    return false;
+  }
 }
 
 parentPort.on("message", (payload) => {
@@ -113,8 +143,14 @@ parentPort.on("message", (payload) => {
       const serializedResult = vm.runInNewContext(runnerSource, context, {
         timeout: remainingExecMs,
       });
+      if (typeof serializedResult !== "string") {
+        if (!firstError) {
+          firstError = "Candidate result could not be serialized to JSON";
+        }
+        continue;
+      }
       const parsed = JSON.parse(serializedResult);
-      const actual = parsed.hasValue ? parsed.value : undefined;
+      const actual = parsed && parsed.hasValue ? parsed.value : undefined;
       if (deepEqual(actual, testCase.expected)) {
         passedTests++;
       }
@@ -130,9 +166,9 @@ parentPort.on("message", (payload) => {
         return;
       }
       if (!firstError) {
-        firstError = err instanceof Error ? err.message : String(err);
+        firstError = safeExtractErrorMessage(err);
       }
-      if (err instanceof SyntaxError) {
+      if (isSyntaxErrorSafe(err)) {
         break;
       }
     }

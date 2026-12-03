@@ -84,7 +84,12 @@ function checkoutWorker(): Worker {
     existing.ref();
     return existing;
   }
-  return new Worker(resolveWorkerScriptPath());
+  return new Worker(resolveWorkerScriptPath(), {
+    resourceLimits: {
+      maxOldGenerationSizeMb: 64,
+      maxYoungGenerationSizeMb: 16,
+    },
+  });
 }
 
 function returnHealthyWorker(worker: Worker): void {

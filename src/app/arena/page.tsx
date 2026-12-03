@@ -164,6 +164,7 @@ export default function ArenaPage() {
   const syncInFlightRef = useRef<boolean>(false);
   const syncPromiseRef = useRef<Promise<void> | null>(null);
   const syncQueuedRef = useRef<{ forceAllDrafts: boolean } | null>(null);
+  const stageSubmitPromiseRef = useRef<Promise<void> | null>(null);
   const finalSubmitTriggeredRef = useRef<boolean>(false);
   const frozenRef = useRef<boolean>(false);
 
@@ -506,6 +507,10 @@ export default function ArenaPage() {
       }
 
       try {
+        // Wait for any in-flight stage transition (submit-stage + hydration)
+        if (stageSubmitPromiseRef.current) {
+          await stageSubmitPromiseRef.current.catch(() => undefined);
+        }
         // Wait for any in-flight sync so acknowledgements never race
         if (syncPromiseRef.current) {
           await syncPromiseRef.current.catch(() => undefined);
@@ -704,9 +709,9 @@ export default function ArenaPage() {
     };
   }, [finalizeExamination, hydrateStagePayload, lockFrozenScreen, router]);
 
-  // Mount AntiCheatMonitor once loaded and not frozen
+  // Mount AntiCheatMonitor once loaded and not frozen or errored
   useEffect(() => {
-    if (loading || frozenReason) return;
+    if (loading || frozenReason || loadError) return;
 
     const rafId = requestAnimationFrame(() => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -730,11 +735,11 @@ export default function ArenaPage() {
         antiCheatRef.current = null;
       }
     };
-  }, [frozenReason, loading, syncNow]);
+  }, [frozenReason, loadError, loading, syncNow]);
 
   // Jittered 12-18s periodic sync + status check
   useEffect(() => {
-    if (loading || frozenReason) return;
+    if (loading || frozenReason || loadError) return;
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -787,11 +792,11 @@ export default function ArenaPage() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [finalizeExamination, frozenReason, loading, lockFrozenScreen, router, syncNow]);
+  }, [finalizeExamination, frozenReason, loadError, loading, lockFrozenScreen, router, syncNow]);
 
   // Authoritative 250ms countdown clock + 0-2500ms jittered auto-submit at 00:00
   useEffect(() => {
-    if (loading || frozenReason) return;
+    if (loading || frozenReason || loadError) return;
 
     let autoSubmitTimer: ReturnType<typeof setTimeout> | null = null;
     const interval = setInterval(() => {
@@ -814,53 +819,64 @@ export default function ArenaPage() {
       clearInterval(interval);
       if (autoSubmitTimer !== null) clearTimeout(autoSubmitTimer);
     };
-  }, [finalizeExamination, frozenReason, loading]);
+  }, [finalizeExamination, frozenReason, loadError, loading]);
 
   const handleStageSubmit = async (stage: 1 | 2) => {
-    if (isSubmitting || frozenRef.current) return;
-    setIsSubmitting(true);
-    try {
-      await syncNow(false);
-      const answers = buildAnswersForStage(stage, false);
-      const res = await fetch("/api/arena/submit-stage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stage, answers }),
-      });
-
-      if (res.status === 401) {
-        router.replace("/join");
-        return;
-      }
-
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        frozen?: boolean;
-        error?: string;
-      };
-
-      if (data.frozen) {
-        lockFrozenScreen(data.error);
-        return;
-      }
-
-      if (!res.ok || !data.ok) {
-        setNotice({
-          eventType: "window_blur",
-          severity: "medium",
-          message: data.error || "Could not lock stage. Please retry.",
-          atMs: Date.now(),
+    if (isSubmitting || frozenRef.current || stageSubmitPromiseRef.current) return;
+    const run = (async () => {
+      setIsSubmitting(true);
+      try {
+        await syncNow(false);
+        const answers = buildAnswersForStage(stage, false);
+        const res = await fetch("/api/arena/submit-stage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stage, answers }),
         });
-        return;
-      }
 
-      const nextStageRes = await fetch("/api/arena/stage", { cache: "no-store" });
-      if (nextStageRes.ok) {
-        const nextPayload = (await nextStageRes.json()) as ArenaStagePayload;
-        hydrateStagePayload(nextPayload, participantIdRef.current);
+        if (res.status === 401) {
+          router.replace("/join");
+          return;
+        }
+
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          frozen?: boolean;
+          error?: string;
+        };
+
+        if (data.frozen) {
+          lockFrozenScreen(data.error);
+          return;
+        }
+
+        if (!res.ok || !data.ok) {
+          setNotice({
+            eventType: "window_blur",
+            severity: "medium",
+            message: data.error || "Could not lock stage. Please retry.",
+            atMs: Date.now(),
+          });
+          return;
+        }
+
+        const nextStageRes = await fetch("/api/arena/stage", { cache: "no-store" });
+        if (nextStageRes.ok) {
+          const nextPayload = (await nextStageRes.json()) as ArenaStagePayload;
+          hydrateStagePayload(nextPayload, participantIdRef.current);
+        }
+      } finally {
+        setIsSubmitting(false);
       }
+    })();
+
+    stageSubmitPromiseRef.current = run;
+    try {
+      await run;
     } finally {
-      setIsSubmitting(false);
+      if (stageSubmitPromiseRef.current === run) {
+        stageSubmitPromiseRef.current = null;
+      }
     }
   };
 
@@ -1071,17 +1087,21 @@ export default function ArenaPage() {
           <Stage2SqlView
             questions={questions as ClientStage2QuestionPayload[]}
             sqlByQuestion={stage2Sql}
-            onChangeSql={(questionId, prevSql, nextSql) => {
+            onChangeSql={(questionId, prevSql, nextSql, options) => {
               markQuestionDirty(questionId);
               setStage2Sql((prev) => ({ ...prev, [questionId]: nextSql }));
               const nowMs = Date.now();
               replayRecordersRef.current.get(questionId)?.recordChange(nextSql, nowMs);
-              antiCheatRef.current?.recordEditorInput(
-                questionId,
-                prevSql,
-                nextSql,
-                nowMs
-              );
+              if (options?.isReset) {
+                antiCheatRef.current?.resetTracker(questionId, nowMs);
+              } else {
+                antiCheatRef.current?.recordEditorInput(
+                  questionId,
+                  prevSql,
+                  nextSql,
+                  nowMs
+                );
+              }
             }}
             onSubmitStage={() => handleStageSubmit(2)}
             isSubmitting={isSubmitting}
@@ -1095,17 +1115,21 @@ export default function ArenaPage() {
             codeLockedByQuestion={stage3CodeLocked}
             defenseByQuestion={stage3Defense}
             defenseLockedByQuestion={stage3DefenseLocked}
-            onChangeCode={(questionId, prevCode, nextCode) => {
+            onChangeCode={(questionId, prevCode, nextCode, options) => {
               markQuestionDirty(questionId);
               setStage3Code((prev) => ({ ...prev, [questionId]: nextCode }));
               const nowMs = Date.now();
               replayRecordersRef.current.get(questionId)?.recordChange(nextCode, nowMs);
-              antiCheatRef.current?.recordEditorInput(
-                questionId,
-                prevCode,
-                nextCode,
-                nowMs
-              );
+              if (options?.isReset) {
+                antiCheatRef.current?.resetTracker(questionId, nowMs);
+              } else {
+                antiCheatRef.current?.recordEditorInput(
+                  questionId,
+                  prevCode,
+                  nextCode,
+                  nowMs
+                );
+              }
             }}
             onLockCode={async (questionId) => {
               markQuestionDirty(questionId);

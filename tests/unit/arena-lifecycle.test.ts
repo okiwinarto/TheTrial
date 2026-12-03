@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { hashToken } from "@/lib/auth/tokens";
 import { invalidateBatchStatusCache } from "@/lib/cache/batch-status";
+import { shutdownStage2WorkerPool } from "@/lib/grading/stage2-sql";
 import { shutdownStage3WorkerPool } from "@/lib/grading/stage3-pool";
 import { resetInMemoryRateLimits } from "@/lib/rate-limit";
 import { getDefaultBatchQuestions } from "@/lib/seed/default-questions";
@@ -47,6 +48,7 @@ interface MockDbState {
     seqIndex: number;
     eventsJson: unknown[];
   }>;
+  participantUpdatePatches: Array<Record<string, unknown>>;
 }
 
 const mockState: { current: MockDbState | null } = { current: null };
@@ -106,7 +108,7 @@ vi.mock("@/db/index", () => ({
       },
     });
 
-    return {
+    const dbInstance = {
       select: (cols?: Record<string, unknown>) => createSelectChain(cols),
       insert: (table: unknown) => ({
         values: (rawValues: unknown) => {
@@ -221,14 +223,29 @@ vi.mock("@/db/index", () => ({
               ) {
                 return [{ affectedRows: 0 }];
               }
-              Object.assign(state.participant, patch);
+              state.participantUpdatePatches.push({ ...patch });
+              const resolvedPatch: Partial<ParticipantRow> = { ...patch };
+              if (
+                "trustScore" in resolvedPatch &&
+                typeof resolvedPatch.trustScore !== "number"
+              ) {
+                const total = state.integrityEvents.reduce(
+                  (acc, ev) => acc + ev.deduction,
+                  0
+                );
+                resolvedPatch.trustScore = Math.max(0, Math.min(100, 100 - total));
+              }
+              Object.assign(state.participant, resolvedPatch);
               return [{ affectedRows: 1 }];
             }
             return [{ affectedRows: 0 }];
           },
         }),
       }),
+      transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> =>
+        fn(dbInstance),
     };
+    return dbInstance;
   },
 }));
 
@@ -422,6 +439,7 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
       submissions: [],
       integrityEvents: [],
       replayChunks: [],
+      participantUpdatePatches: [],
     };
   });
 
@@ -429,7 +447,7 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
     vi.useRealTimers();
     vi.restoreAllMocks();
     mockState.current = null;
-    await shutdownStage3WorkerPool();
+    await Promise.all([shutdownStage2WorkerPool(), shutdownStage3WorkerPool()]);
     if (originalSessionSecret === undefined) {
       delete process.env.SESSION_SECRET;
     } else {
@@ -954,5 +972,46 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
     });
     expect(finalSub?.scoreAwarded).toBe(stage3Q.points);
     expect(mockState.current!.participant!.stage3Score).toBe(stage3Q.points);
+  });
+
+  it("omits trustScore from participant update when integrityEvents is empty so concurrent deductions are never overwritten", async () => {
+    const joinRoute = await import("@/app/api/join/route");
+    const syncRoute = await import("@/app/api/arena/sync/route");
+
+    const joinRes = await joinRoute.POST(
+      new Request("http://localhost/api/join", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "10.5.0.1",
+        },
+        body: JSON.stringify({ token: rawToken }),
+      })
+    );
+    const cookie = extractCookieHeader(joinRes.headers.get("set-cookie"));
+
+    mockState.current!.participant!.trustScore = 88;
+    mockState.current!.participantUpdatePatches = [];
+
+    const emptySyncRes = await syncRoute.POST(
+      new Request("http://localhost/api/arena/sync", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie,
+        },
+        body: JSON.stringify({
+          drafts: [],
+          replayChunks: [],
+          integrityEvents: [],
+        }),
+      })
+    );
+    expect(emptySyncRes.status).toBe(200);
+    expect(mockState.current!.participantUpdatePatches).toHaveLength(1);
+    expect("trustScore" in mockState.current!.participantUpdatePatches[0]!).toBe(
+      false
+    );
+    expect(mockState.current!.participant!.trustScore).toBe(88);
   });
 });

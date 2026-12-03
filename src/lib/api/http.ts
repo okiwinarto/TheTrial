@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { requireAdminSession } from "@/lib/auth/admin";
@@ -62,17 +63,34 @@ export function parsePositiveIntId(raw: string): number | null {
   return parsed;
 }
 
+function normalizeValidIp(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64) return null;
+  return isIP(trimmed) !== 0 ? trimmed : null;
+}
+
 /**
  * Extracts a bounded client IP identifier for rate limiting.
+ * Prefers single-value trusted proxy headers (`cf-connecting-ip`, `x-real-ip`),
+ * then falls back to the rightmost valid `x-forwarded-for` entry (proxy-appended).
  */
 export function getClientIp(request: Request): string {
+  const cfIp = normalizeValidIp(request.headers.get("cf-connecting-ip"));
+  if (cfIp) return cfIp;
+
+  const realIp = normalizeValidIp(request.headers.get("x-real-ip"));
+  if (realIp) return realIp;
+
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first.slice(0, 64);
+    const parts = forwarded.split(",");
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const candidate = normalizeValidIp(parts[i]);
+      if (candidate) return candidate;
+    }
   }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp.slice(0, 64);
+
   return "unknown";
 }
 

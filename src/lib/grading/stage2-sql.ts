@@ -1,10 +1,16 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import initSqlJs, { type SqlJsStatic, type SqlValue } from "sql.js";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import type { ServerQuestionSpec } from "@/lib/trial/variants";
 
-const MAX_SQL_ROWS = 500;
+const MAX_WORKERS = 2;
+const HARD_SQL_TIMEOUT_MS = 800;
+const WORKER_RESOURCE_LIMITS = {
+  maxOldGenerationSizeMb: 64,
+  maxYoungGenerationSizeMb: 16,
+} as const;
 const FORBIDDEN_KEYWORD_RE =
   /\b(PRAGMA|ATTACH|DETACH|DROP|DELETE|INSERT|UPDATE|ALTER|CREATE|REPLACE|VACUUM)\b/i;
 
@@ -19,9 +25,80 @@ export interface Stage2GradeResult {
   rowCount?: number;
 }
 
-type NormalizedCell = string | number | null;
+interface Stage2WorkerResponse {
+  jobId: number;
+  result: Stage2GradeResult;
+}
 
-let sqlJsPromise: Promise<SqlJsStatic> | null = null;
+const idleWorkers: Worker[] = [];
+const waitQueue: Array<() => void> = [];
+let activeSlots = 0;
+let nextJobId = 1;
+
+function resolveWorkerScriptPath(): string {
+  const candidates = [
+    path.join(
+      process.cwd(),
+      "src",
+      "lib",
+      "grading",
+      "stage2-worker-script.mjs"
+    ),
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "stage2-worker-script.mjs"
+    ),
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  throw new Error(
+    `Missing Stage 2 worker script; checked: ${candidates.join(", ")}`
+  );
+}
+
+async function acquirePoolSlot(): Promise<void> {
+  if (activeSlots < MAX_WORKERS) {
+    activeSlots++;
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    waitQueue.push(resolve);
+  });
+}
+
+function releasePoolSlot(): void {
+  const nextWaiter = waitQueue.shift();
+  if (nextWaiter) {
+    nextWaiter();
+    return;
+  }
+  activeSlots = Math.max(0, activeSlots - 1);
+}
+
+function checkoutWorker(): Worker {
+  const existing = idleWorkers.pop();
+  if (existing) {
+    existing.ref();
+    return existing;
+  }
+  return new Worker(resolveWorkerScriptPath(), {
+    resourceLimits: WORKER_RESOURCE_LIMITS,
+  });
+}
+
+function returnHealthyWorker(worker: Worker): void {
+  worker.unref();
+  if (idleWorkers.length < MAX_WORKERS) {
+    idleWorkers.push(worker);
+    return;
+  }
+  void worker.terminate();
+}
 
 export function resolveSqlWasmPath(): string {
   const publicWasm = path.join(process.cwd(), "public", "wasm", "sql-wasm.wasm");
@@ -48,17 +125,12 @@ export function resolveSqlWasmPath(): string {
   );
 }
 
-async function getSqlJs(): Promise<SqlJsStatic> {
-  if (!sqlJsPromise) {
-    const wasmPath = resolveSqlWasmPath();
-    sqlJsPromise = initSqlJs({
-      locateFile: () => wasmPath,
-    }).catch((err) => {
-      sqlJsPromise = null;
-      throw err;
-    });
-  }
-  return sqlJsPromise;
+/**
+ * Terminates all idle pooled Stage 2 SQL workers (useful for clean shutdown in tests or CLI scripts).
+ */
+export async function shutdownStage2WorkerPool(): Promise<void> {
+  const workersToClose = idleWorkers.splice(0, idleWorkers.length);
+  await Promise.all(workersToClose.map((worker) => worker.terminate()));
 }
 
 /**
@@ -226,61 +298,136 @@ export function validateReadOnlySql(sql: string): SqlValidationResult {
   return { ok: true, cleanSql };
 }
 
-function normalizeSqlCell(value: SqlValue): NormalizedCell {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (typeof value === "number") {
-    return Object.is(value, -0) ? 0 : value;
-  }
-  if (value instanceof Uint8Array) {
-    return Buffer.from(value).toString("hex");
-  }
-  return String(value);
-}
-
-function executeSelectOnFreshDb(
-  SQL: SqlJsStatic,
-  datasetSql: string,
-  querySql: string
-): { columns: string[]; rows: NormalizedCell[][]; truncated: boolean } {
-  const db = new SQL.Database();
-  try {
-    db.exec(datasetSql);
-    const stmt = db.prepare(querySql);
-    try {
-      const columns = stmt.getColumnNames().map((col) => col.trim().toLowerCase());
-      const rows: NormalizedCell[][] = [];
-      let truncated = false;
-
-      while (stmt.step()) {
-        if (rows.length >= MAX_SQL_ROWS) {
-          truncated = true;
-          break;
-        }
-        rows.push(stmt.get().map(normalizeSqlCell));
-      }
-
-      return { columns, rows, truncated };
-    } finally {
-      stmt.free();
+async function runSqlInPooledWorker(params: {
+  wasmPath: string;
+  datasetSql: string;
+  referenceSql: string;
+  candidateSql: string;
+  expectedColumns: readonly string[];
+  orderMatters: boolean;
+  points: number;
+}): Promise<Stage2GradeResult> {
+  await acquirePoolSlot();
+  let slotReleased = false;
+  const releaseOnce = () => {
+    if (!slotReleased) {
+      slotReleased = true;
+      releasePoolSlot();
     }
-  } finally {
-    db.close();
-  }
-}
+  };
 
-function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
+  let worker: Worker;
+  try {
+    worker = checkoutWorker();
+  } catch (err) {
+    releaseOnce();
+    return {
+      isCorrect: false,
+      scoreAwarded: 0,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to initialize Stage 2 SQL worker",
+    };
   }
-  return true;
+
+  const jobId = nextJobId++;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let hardTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = () => {
+      if (hardTimer !== undefined) {
+        clearTimeout(hardTimer);
+      }
+      worker.off("message", onMessage);
+      worker.off("error", onError);
+      worker.off("exit", onExit);
+    };
+
+    const finish = (result: Stage2GradeResult, keepWorker: boolean) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        if (keepWorker) {
+          returnHealthyWorker(worker);
+        } else {
+          void worker.terminate();
+        }
+      } finally {
+        releaseOnce();
+        resolve(result);
+      }
+    };
+
+    const onMessage = (msg: Stage2WorkerResponse) => {
+      if (!msg || msg.jobId !== jobId) return;
+      finish(msg.result, true);
+    };
+
+    const onError = (err: Error) => {
+      finish(
+        {
+          isCorrect: false,
+          scoreAwarded: 0,
+          error: err.message,
+        },
+        false
+      );
+    };
+
+    const onExit = (code: number) => {
+      finish(
+        {
+          isCorrect: false,
+          scoreAwarded: 0,
+          error: `Stage 2 SQL worker exited unexpectedly with code ${code}`,
+        },
+        false
+      );
+    };
+
+    try {
+      worker.on("message", onMessage);
+      worker.on("error", onError);
+      worker.on("exit", onExit);
+
+      hardTimer = setTimeout(() => {
+        finish(
+          {
+            isCorrect: false,
+            scoreAwarded: 0,
+            error: "SQL query timed out.",
+          },
+          false
+        );
+      }, HARD_SQL_TIMEOUT_MS);
+
+      worker.postMessage({
+        jobId,
+        ...params,
+      });
+    } catch (err) {
+      finish(
+        {
+          isCorrect: false,
+          scoreAwarded: 0,
+          error:
+            err instanceof Error
+              ? err.message
+              : "Failed to dispatch Stage 2 SQL worker job",
+        },
+        false
+      );
+    }
+  });
 }
 
 /**
- * Grades a Stage 2 candidate SQL query against the server reference SQL on
- * fresh ephemeral in-memory sql.js databases seeded with spec.datasetSql.
+ * Grades a Stage 2 candidate SQL query against the server reference SQL inside a
+ * bounded worker_threads pool with an 800ms execution timeout and resource limits.
  */
 export async function gradeStage2Sql(
   spec: ServerQuestionSpec,
@@ -312,67 +459,13 @@ export async function gradeStage2Sql(
     };
   }
 
-  const SQL = await getSqlJs();
-  const referenceResult = executeSelectOnFreshDb(
-    SQL,
-    spec.datasetSql,
-    refValidation.cleanSql
-  );
-
-  let candidateResult: {
-    columns: string[];
-    rows: NormalizedCell[][];
-    truncated: boolean;
-  };
-  try {
-    candidateResult = executeSelectOnFreshDb(
-      SQL,
-      spec.datasetSql,
-      validation.cleanSql
-    );
-  } catch (err) {
-    return {
-      isCorrect: false,
-      scoreAwarded: 0,
-      error: err instanceof Error ? err.message : "SQL execution failed",
-    };
-  }
-
-  if (candidateResult.truncated) {
-    return {
-      isCorrect: false,
-      scoreAwarded: 0,
-      rowCount: MAX_SQL_ROWS,
-      error: `Query output exceeded maximum limit of ${MAX_SQL_ROWS} rows`,
-    };
-  }
-
-  const expectedCols =
-    spec.expectedColumns && spec.expectedColumns.length > 0
-      ? spec.expectedColumns.map((col) => col.trim().toLowerCase())
-      : referenceResult.columns;
-
-  if (
-    !arraysEqual(candidateResult.columns, expectedCols) ||
-    !arraysEqual(candidateResult.columns, referenceResult.columns)
-  ) {
-    return {
-      isCorrect: false,
-      scoreAwarded: 0,
-      rowCount: candidateResult.rows.length,
-    };
-  }
-
-  const refSerialized = referenceResult.rows.map((row) => JSON.stringify(row));
-  const candSerialized = candidateResult.rows.map((row) => JSON.stringify(row));
-
-  const isCorrect = Boolean(spec.orderMatters)
-    ? arraysEqual(candSerialized, refSerialized)
-    : arraysEqual([...candSerialized].sort(), [...refSerialized].sort());
-
-  return {
-    isCorrect,
-    scoreAwarded: isCorrect ? spec.points : 0,
-    rowCount: candidateResult.rows.length,
-  };
+  return runSqlInPooledWorker({
+    wasmPath: resolveSqlWasmPath(),
+    datasetSql: spec.datasetSql,
+    referenceSql: refValidation.cleanSql,
+    candidateSql: validation.cleanSql,
+    expectedColumns: spec.expectedColumns ?? [],
+    orderMatters: Boolean(spec.orderMatters),
+    points: spec.points,
+  });
 }
