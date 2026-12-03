@@ -23,6 +23,8 @@ credentials*.json
 playwright-report/
 test-results/
 *.tsbuildinfo
+.worktrees/
+.superpowers/
 
 # OS & logs
 .DS_Store
