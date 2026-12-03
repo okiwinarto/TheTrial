@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { getDefaultBatchQuestions } from "@/lib/seed/default-questions";
 import { materializeQuestionForServer } from "@/lib/trial/variants";
 import { gradeStage1Answer } from "@/lib/grading/stage1";
@@ -214,5 +214,95 @@ describe("server-side graders and sandboxes", () => {
     expect(concurrent[1]!.debuggingScore).toBe(16);
     expect(concurrent[2]!.debuggingScore).toBe(16);
     expect(concurrent[3]!.debuggingScore).toBe(16);
+  });
+
+  it("releases pool semaphore slots when worker initialization throws synchronously (no deadlock)", async () => {
+    vi.resetModules();
+    let remainingFailures = 3;
+    const realWorkerThreads = await vi.importActual<
+      typeof import("node:worker_threads")
+    >("node:worker_threads");
+
+    vi.doMock("node:worker_threads", () => ({
+      ...realWorkerThreads,
+      Worker: class FailingThenHealthyWorker extends realWorkerThreads.Worker {
+        constructor(
+          filename: string | URL,
+          options?: import("node:worker_threads").WorkerOptions
+        ) {
+          if (remainingFailures > 0) {
+            remainingFailures--;
+            throw new Error("Simulated synchronous worker init failure");
+          }
+          super(filename, options);
+        }
+      },
+    }));
+
+    try {
+      const isolatedPool = await import("@/lib/grading/stage3-pool");
+      const q3 = getDefaultBatchQuestions().find((q) => q.stage === 3)!;
+      const spec = materializeQuestionForServer({ ...q3, id: 99 }, 555);
+      const validCode = `
+        function paginateVisits(visits, options = {}) {
+          const department = typeof options.department === "string" ? options.department.trim() : "";
+          const minFee = typeof options.minFee === "number" ? options.minFee : 0;
+          const rawPage = Number(options.page);
+          const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+          const rawSize = Number(options.pageSize);
+          const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.floor(rawSize) : 10;
+          const filtered = visits.filter((v) => v.status === "completed" && (!department || v.department === department) && v.feeIdr >= minFee);
+          const sorted = [...filtered].sort((a, b) => (b.feeIdr - a.feeIdr) || (a.id - b.id));
+          const offset = (page - 1) * pageSize;
+          return { items: sorted.slice(offset, offset + pageSize), total: sorted.length, page, totalPages: sorted.length === 0 ? 0 : Math.ceil(sorted.length / pageSize) };
+        }
+      `;
+
+      const f1 = await isolatedPool.gradeStage3Debugging(
+        spec,
+        validCode,
+        spec.defenseCorrectAnswer
+      );
+      const f2 = await isolatedPool.gradeStage3Debugging(
+        spec,
+        validCode,
+        spec.defenseCorrectAnswer
+      );
+      const f3 = await isolatedPool.gradeStage3Debugging(
+        spec,
+        validCode,
+        spec.defenseCorrectAnswer
+      );
+      expect(f1.debuggingScore).toBe(0);
+      expect(f1.error).toMatch(/Simulated synchronous worker init failure/);
+      expect(f2.debuggingScore).toBe(0);
+      expect(f3.debuggingScore).toBe(0);
+
+      const [ok1, ok2, ok3] = await Promise.all([
+        isolatedPool.gradeStage3Debugging(
+          spec,
+          validCode,
+          spec.defenseCorrectAnswer
+        ),
+        isolatedPool.gradeStage3Debugging(
+          spec,
+          validCode,
+          spec.defenseCorrectAnswer
+        ),
+        isolatedPool.gradeStage3Debugging(
+          spec,
+          validCode,
+          spec.defenseCorrectAnswer
+        ),
+      ]);
+      expect(ok1.debuggingScore).toBe(16);
+      expect(ok2.debuggingScore).toBe(16);
+      expect(ok3.debuggingScore).toBe(16);
+
+      await isolatedPool.shutdownStage3WorkerPool();
+    } finally {
+      vi.doUnmock("node:worker_threads");
+      vi.resetModules();
+    }
   });
 });

@@ -34,18 +34,29 @@ let activeSlots = 0;
 let nextJobId = 1;
 
 function resolveWorkerScriptPath(): string {
-  const fromCwd = path.join(
-    process.cwd(),
-    "src",
-    "lib",
-    "grading",
-    "stage3-worker-script.mjs"
-  );
-  if (fs.existsSync(fromCwd)) {
-    return fromCwd;
+  const candidates = [
+    path.join(
+      process.cwd(),
+      "src",
+      "lib",
+      "grading",
+      "stage3-worker-script.mjs"
+    ),
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "stage3-worker-script.mjs"
+    ),
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
   }
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  return path.join(currentDir, "stage3-worker-script.mjs");
+
+  throw new Error(
+    `Missing Stage 3 worker script; checked: ${candidates.join(", ")}`
+  );
 }
 
 async function acquirePoolSlot(): Promise<void> {
@@ -85,19 +96,46 @@ function returnHealthyWorker(worker: Worker): void {
   void worker.terminate();
 }
 
-function runInPooledWorker(
+async function runInPooledWorker(
   candidateCode: string,
   entryFunctionName: string,
   tests: Stage3TestCase[]
 ): Promise<Omit<WorkerRunResult, "jobId">> {
+  await acquirePoolSlot();
+  let slotReleased = false;
+  const releaseOnce = () => {
+    if (!slotReleased) {
+      slotReleased = true;
+      releasePoolSlot();
+    }
+  };
+
+  let worker: Worker;
+  try {
+    worker = checkoutWorker();
+  } catch (err) {
+    releaseOnce();
+    return {
+      timedOut: false,
+      passedTests: 0,
+      totalTests: tests.length,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to initialize Stage 3 worker",
+    };
+  }
+
   const jobId = nextJobId++;
-  const worker = checkoutWorker();
 
   return new Promise((resolve) => {
     let settled = false;
+    let hardTimer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanup = () => {
-      clearTimeout(hardTimer);
+      if (hardTimer !== undefined) {
+        clearTimeout(hardTimer);
+      }
       worker.off("message", onMessage);
       worker.off("error", onError);
       worker.off("exit", onExit);
@@ -110,13 +148,16 @@ function runInPooledWorker(
       if (settled) return;
       settled = true;
       cleanup();
-      if (keepWorker) {
-        returnHealthyWorker(worker);
-      } else {
-        void worker.terminate();
+      try {
+        if (keepWorker) {
+          returnHealthyWorker(worker);
+        } else {
+          void worker.terminate();
+        }
+      } finally {
+        releaseOnce();
+        resolve(result);
       }
-      releasePoolSlot();
-      resolve(result);
     };
 
     const onMessage = (msg: WorkerRunResult) => {
@@ -156,29 +197,44 @@ function runInPooledWorker(
       );
     };
 
-    worker.on("message", onMessage);
-    worker.on("error", onError);
-    worker.on("exit", onExit);
+    try {
+      worker.on("message", onMessage);
+      worker.on("error", onError);
+      worker.on("exit", onExit);
 
-    const hardTimer = setTimeout(() => {
+      hardTimer = setTimeout(() => {
+        finish(
+          {
+            timedOut: true,
+            passedTests: 0,
+            totalTests: tests.length,
+            error: `Worker execution timed out after ${HARD_WORKER_TIMEOUT_MS}ms`,
+          },
+          false
+        );
+      }, HARD_WORKER_TIMEOUT_MS);
+
+      worker.postMessage({
+        jobId,
+        candidateCode,
+        entryFunctionName,
+        tests,
+        timeoutMs: VM_TIMEOUT_MS,
+      });
+    } catch (err) {
       finish(
         {
-          timedOut: true,
+          timedOut: false,
           passedTests: 0,
           totalTests: tests.length,
-          error: `Worker execution timed out after ${HARD_WORKER_TIMEOUT_MS}ms`,
+          error:
+            err instanceof Error
+              ? err.message
+              : "Failed to dispatch Stage 3 worker job",
         },
         false
       );
-    }, HARD_WORKER_TIMEOUT_MS);
-
-    worker.postMessage({
-      jobId,
-      candidateCode,
-      entryFunctionName,
-      tests,
-      timeoutMs: VM_TIMEOUT_MS,
-    });
+    }
   });
 }
 
@@ -254,7 +310,6 @@ export async function gradeStage3Debugging(
     };
   }
 
-  await acquirePoolSlot();
   const runResult = await runInPooledWorker(
     candidateCode,
     spec.entryFunctionName,

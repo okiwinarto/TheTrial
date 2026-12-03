@@ -2,6 +2,12 @@
 const nextConfig = {
   output: "standalone",
   serverExternalPackages: ["sql.js"],
+  outputFileTracingIncludes: {
+    "/**/*": [
+      "./src/lib/grading/stage3-worker-script.mjs",
+      "./public/wasm/sql-wasm.wasm",
+    ],
+  },
   async headers() {
     return [
       {

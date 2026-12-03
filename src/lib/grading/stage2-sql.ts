@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import initSqlJs, { type SqlJsStatic, type SqlValue } from "sql.js";
 import type { ServerQuestionSpec } from "@/lib/trial/variants";
@@ -27,6 +28,17 @@ function resolveSqlWasmPath(): string {
   if (fs.existsSync(publicWasm)) {
     return publicWasm;
   }
+
+  try {
+    const req = createRequire(import.meta.url);
+    const resolved = req.resolve("sql.js/dist/sql-wasm.wasm");
+    if (fs.existsSync(resolved)) {
+      return resolved;
+    }
+  } catch {
+    // Fall through to process.cwd()/node_modules lookup
+  }
+
   return path.join(
     process.cwd(),
     "node_modules",
