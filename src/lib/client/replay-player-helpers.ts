@@ -101,3 +101,20 @@ export function computeReplayState(
     durationMs,
   };
 }
+
+/**
+ * Precomputes validated replay event counts keyed by `questionId` so tab badges
+ * do not re-flatten and re-sort chunks on every playback frame.
+ */
+export function buildReplayEventCountMap(
+  replays: ReadonlyArray<{
+    questionId: number;
+    chunks: readonly ReplayChunkInput[];
+  }>
+): Record<number, number> {
+  const counts: Record<number, number> = {};
+  for (const stream of replays) {
+    counts[stream.questionId] = flattenReplayChunks(stream.chunks).length;
+  }
+  return counts;
+}

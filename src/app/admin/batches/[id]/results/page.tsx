@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Download,
@@ -142,6 +142,14 @@ export default function AdminBatchResultsPage() {
   const [deepDiveError, setDeepDiveError] = useState<string | null>(null);
   const [deepDive, setDeepDive] = useState<ReplayDetailResponse | null>(null);
   const [deepDiveTab, setDeepDiveTab] = useState<DeepDiveTab>("replay");
+  const deepDiveRequestSeqRef = useRef(0);
+  const deepDiveAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      deepDiveAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -171,28 +179,63 @@ export default function AdminBatchResultsPage() {
     };
   }, [batchId, router]);
 
+  function closeDeepDive() {
+    deepDiveRequestSeqRef.current += 1;
+    deepDiveAbortRef.current?.abort();
+    deepDiveAbortRef.current = null;
+    setSelectedCandidateId(null);
+    setDeepDive(null);
+    setDeepDiveError(null);
+    setDeepDiveLoading(false);
+  }
+
   async function openDeepDive(participantId: number) {
+    const requestSeq = deepDiveRequestSeqRef.current + 1;
+    deepDiveRequestSeqRef.current = requestSeq;
+    deepDiveAbortRef.current?.abort();
+    const controller = new AbortController();
+    deepDiveAbortRef.current = controller;
+
     setSelectedCandidateId(participantId);
     setDeepDive(null);
     setDeepDiveError(null);
     setDeepDiveLoading(true);
     setDeepDiveTab("replay");
 
-    const res = await adminFetchJson<ReplayDetailResponse>(
-      `/api/admin/participants/${participantId}/replay`
-    );
+    try {
+      const res = await adminFetchJson<ReplayDetailResponse>(
+        `/api/admin/participants/${participantId}/replay`,
+        { signal: controller.signal }
+      );
 
-    setDeepDiveLoading(false);
-    if (res.unauthorized) {
-      router.replace("/admin/login");
-      return;
-    }
-    if (!res.ok || !res.data) {
-      setDeepDiveError(res.error ?? "Failed to load candidate replay");
-      return;
-    }
+      if (
+        deepDiveRequestSeqRef.current !== requestSeq ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
 
-    setDeepDive(res.data);
+      setDeepDiveLoading(false);
+      if (res.unauthorized) {
+        router.replace("/admin/login");
+        return;
+      }
+      if (!res.ok || !res.data) {
+        setDeepDiveError(res.error ?? "Failed to load candidate replay");
+        return;
+      }
+
+      setDeepDive(res.data);
+    } catch {
+      if (
+        deepDiveRequestSeqRef.current !== requestSeq ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+      setDeepDiveLoading(false);
+      setDeepDiveError("Failed to load candidate replay");
+    }
   }
 
   const displayedRows = useMemo(() => {
@@ -487,10 +530,7 @@ export default function AdminBatchResultsPage() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedCandidateId(null);
-                  setDeepDive(null);
-                }}
+                onClick={closeDeepDive}
                 aria-label="Close deep dive drawer"
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >

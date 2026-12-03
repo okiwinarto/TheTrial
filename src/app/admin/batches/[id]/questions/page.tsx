@@ -4,7 +4,13 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Check, Lock, Plus, Save, Trash2, X } from "lucide-react";
 import { AdminNav } from "@/components/admin/AdminNav";
-import { adminFetchJson, type BatchStatus } from "@/components/admin/admin-utils";
+import {
+  adminFetchJson,
+  parseVariantParamDrafts,
+  toVariantParamDrafts,
+  type BatchStatus,
+  type VariantParamDraft,
+} from "@/components/admin/admin-utils";
 import type {
   ChoiceId,
   QuestionConfig,
@@ -52,17 +58,6 @@ const STAGE_LABELS: Record<1 | 2 | 3, { title: string; badgeClass: string }> = {
   },
 };
 
-function parseParamValue(
-  raw: string,
-  originalValue: string | number
-): string | number {
-  if (typeof originalValue === "number") {
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) ? parsed : originalValue;
-  }
-  return raw;
-}
-
 interface QuestionEditorCardProps {
   question: QuestionItem;
   batchId: string;
@@ -80,9 +75,9 @@ function QuestionEditorCard({
   const [promptTemplate, setPromptTemplate] = useState(question.promptTemplate);
   const [points, setPoints] = useState(String(question.points));
   const [isActive, setIsActive] = useState(question.isActive);
-  const [variantParams, setVariantParams] = useState<
-    Array<Record<string, string | number>>
-  >(() => question.configJson.variantPool.map((v) => ({ ...v.params })));
+  const [variantDrafts, setVariantDrafts] = useState<VariantParamDraft[]>(() =>
+    toVariantParamDrafts(question.configJson.variantPool)
+  );
 
   // Stage 1 editable fields
   const s1Config =
@@ -113,16 +108,10 @@ function QuestionEditorCard({
     key: string,
     rawValue: string
   ) {
-    setVariantParams((prev) =>
-      prev.map((row, idx) => {
-        if (idx !== variantIndex) return row;
-        const original =
-          question.configJson.variantPool[variantIndex]?.params[key] ?? "";
-        return {
-          ...row,
-          [key]: parseParamValue(rawValue, original),
-        };
-      })
+    setVariantDrafts((prev) =>
+      prev.map((row, idx) =>
+        idx === variantIndex ? { ...row, [key]: rawValue } : row
+      )
     );
   }
 
@@ -139,6 +128,17 @@ function QuestionEditorCard({
       return;
     }
 
+    const parsedParamsResult = parseVariantParamDrafts(
+      variantDrafts,
+      question.configJson.variantPool
+    );
+    if (!parsedParamsResult.ok) {
+      setError(parsedParamsResult.error);
+      setSaving(false);
+      return;
+    }
+    const parsedVariantParams = parsedParamsResult.paramsList;
+
     const payload: Record<string, unknown> = {
       id: question.id,
       title: title.trim(),
@@ -154,12 +154,12 @@ function QuestionEditorCard({
         id: o.id,
         labelTemplate: o.labelTemplate.trim(),
       }));
-      payload.variantPool = variantParams.map((params, idx) => ({
+      payload.variantPool = parsedVariantParams.map((params, idx) => ({
         params,
         answerOption: answerOptions[idx] ?? "A",
       }));
-    } else if (variantParams.length > 0) {
-      payload.variantParams = variantParams;
+    } else if (parsedVariantParams.length > 0) {
+      payload.variantParams = parsedVariantParams;
     }
 
     const res = await adminFetchJson<{ question: QuestionItem }>(
@@ -338,13 +338,13 @@ function QuestionEditorCard({
         </div>
       )}
 
-      {variantParams.length > 0 && (
+      {variantDrafts.length > 0 && (
         <div className="space-y-2">
           <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-            Parameterized Variant Seed Pool ({variantParams.length} variants)
+            Parameterized Variant Seed Pool ({variantDrafts.length} variants)
           </div>
           <div className="space-y-2">
-            {variantParams.map((paramsRow, vIdx) => {
+            {variantDrafts.map((paramsRow, vIdx) => {
               const entries = Object.entries(paramsRow);
               return (
                 <div
@@ -354,24 +354,30 @@ function QuestionEditorCard({
                   <span className="font-mono text-[11px] text-[var(--text-muted)]">
                     V{vIdx + 1}
                   </span>
-                  {entries.map(([key, val]) => (
-                    <label
-                      key={key}
-                      className="flex items-center gap-1.5 text-xs"
-                    >
-                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                        {key}:
-                      </span>
-                      <input
-                        type={typeof val === "number" ? "number" : "text"}
-                        value={String(val)}
-                        onChange={(e) =>
-                          updateVariantParam(vIdx, key, e.target.value)
-                        }
-                        className="w-32 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
-                      />
-                    </label>
-                  ))}
+                  {entries.map(([key, val]) => {
+                    const isNumeric =
+                      typeof question.configJson.variantPool[vIdx]?.params[
+                        key
+                      ] === "number";
+                    return (
+                      <label
+                        key={key}
+                        className="flex items-center gap-1.5 text-xs"
+                      >
+                        <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                          {key}:
+                        </span>
+                        <input
+                          type={isNumeric ? "number" : "text"}
+                          value={val}
+                          onChange={(e) =>
+                            updateVariantParam(vIdx, key, e.target.value)
+                          }
+                          className="w-32 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                        />
+                      </label>
+                    );
+                  })}
 
                   {question.stage === 1 && (
                     <label className="ml-auto flex items-center gap-1.5 text-xs">

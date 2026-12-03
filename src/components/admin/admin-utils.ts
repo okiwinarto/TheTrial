@@ -200,3 +200,75 @@ export function formatTimeShort(iso: string | Date | null | undefined): string {
     hour12: false,
   });
 }
+
+export type VariantParamDraft = Record<string, string>;
+
+export type ParseVariantParamsResult =
+  | { ok: true; paramsList: Array<Record<string, string | number>> }
+  | { ok: false; error: string };
+
+/**
+ * Converts typed `variantPool` parameter objects into string drafts for controlled inputs
+ * so clearing a numeric field does not immediately coerce `""` to `0`.
+ */
+export function toVariantParamDrafts(
+  variantPool: ReadonlyArray<{ params: Record<string, string | number> }>
+): VariantParamDraft[] {
+  return variantPool.map((variant) => {
+    const draft: VariantParamDraft = {};
+    for (const [key, value] of Object.entries(variant.params)) {
+      draft[key] = String(value);
+    }
+    return draft;
+  });
+}
+
+/**
+ * Parses and validates string `variantParam` drafts against the original parameter types
+ * before saving to the backend.
+ */
+export function parseVariantParamDrafts(
+  drafts: readonly VariantParamDraft[],
+  originalPool: ReadonlyArray<{ params: Record<string, string | number> }>
+): ParseVariantParamsResult {
+  const paramsList: Array<Record<string, string | number>> = [];
+
+  for (let vIdx = 0; vIdx < drafts.length; vIdx += 1) {
+    const draftRow = drafts[vIdx];
+    const originalRow = originalPool[vIdx]?.params ?? {};
+    const parsedRow: Record<string, string | number> = {};
+
+    for (const [key, rawValue] of Object.entries(draftRow)) {
+      const originalValue = originalRow[key];
+      if (typeof originalValue === "number") {
+        const trimmed = rawValue.trim();
+        if (trimmed === "") {
+          return {
+            ok: false,
+            error: `Variant V${vIdx + 1} parameter "${key}" cannot be empty.`,
+          };
+        }
+        const parsed = Number(trimmed);
+        if (!Number.isFinite(parsed)) {
+          return {
+            ok: false,
+            error: `Variant V${vIdx + 1} parameter "${key}" must be a valid finite number.`,
+          };
+        }
+        parsedRow[key] = parsed;
+      } else {
+        if (rawValue.trim() === "") {
+          return {
+            ok: false,
+            error: `Variant V${vIdx + 1} parameter "${key}" cannot be empty.`,
+          };
+        }
+        parsedRow[key] = rawValue;
+      }
+    }
+
+    paramsList.push(parsedRow);
+  }
+
+  return { ok: true, paramsList };
+}

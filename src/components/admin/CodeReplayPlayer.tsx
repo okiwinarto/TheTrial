@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import {
+  buildReplayEventCountMap,
   computeReplayState,
   flattenReplayChunks,
   formatReplayTimestamp,
@@ -42,6 +43,17 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState<PlaybackSpeed>(4);
   const lastTickRef = useRef<number | null>(null);
+  const offsetRef = useRef(0);
+
+  function commitOffset(next: number) {
+    offsetRef.current = next;
+    setOffsetMs(next);
+  }
+
+  const eventCountsByQuestionId = useMemo(
+    () => buildReplayEventCountMap(replays),
+    [replays]
+  );
 
   const activeReplay = useMemo(
     () =>
@@ -83,14 +95,12 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
       lastTickRef.current = now;
       const deltaMs = Math.max(0, now - prev) * speed;
 
-      setOffsetMs((current) => {
-        const next = current + deltaMs;
-        if (next >= durationMs) {
-          setIsPlaying(false);
-          return durationMs;
-        }
-        return next;
-      });
+      const next = Math.min(durationMs, offsetRef.current + deltaMs);
+      offsetRef.current = next;
+      setOffsetMs(next);
+      if (next >= durationMs) {
+        setIsPlaying(false);
+      }
     }, 50);
 
     return () => {
@@ -111,7 +121,7 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
 
   function handleSelectQuestion(questionId: number) {
     setIsPlaying(false);
-    setOffsetMs(0);
+    commitOffset(0);
     setSelectedQuestionId(questionId);
   }
 
@@ -122,14 +132,14 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
       return;
     }
     if (offsetMs >= durationMs) {
-      setOffsetMs(0);
+      commitOffset(0);
     }
     setIsPlaying(true);
   }
 
   function handleReset() {
     setIsPlaying(false);
-    setOffsetMs(0);
+    commitOffset(0);
   }
 
   return (
@@ -137,7 +147,7 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
       <div className="flex flex-wrap items-center gap-2">
         {replays.map((stream) => {
           const active = stream.questionId === activeReplay.questionId;
-          const streamEvents = flattenReplayChunks(stream.chunks);
+          const eventCount = eventCountsByQuestionId[stream.questionId] ?? 0;
           return (
             <button
               key={stream.questionId}
@@ -154,7 +164,7 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
               </span>
               <span className="max-w-[200px] truncate">{stream.title}</span>
               <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-                {streamEvents.length}
+                {eventCount}
               </span>
             </button>
           );
@@ -234,7 +244,7 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
             disabled={durationMs <= 0}
             onChange={(e) => {
               setIsPlaying(false);
-              setOffsetMs(Number(e.target.value));
+              commitOffset(Number(e.target.value));
             }}
             className="h-1.5 w-full cursor-pointer accent-[var(--accent-focus)] disabled:cursor-not-allowed disabled:opacity-40"
           />
