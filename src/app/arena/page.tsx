@@ -1,0 +1,1066 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Expand,
+  Loader2,
+  Lock,
+  ShieldAlert,
+  Wifi,
+} from "lucide-react";
+import { Stage1View } from "@/components/arena/Stage1View";
+import { Stage2SqlView } from "@/components/arena/Stage2SqlView";
+import { Stage3DebugView } from "@/components/arena/Stage3DebugView";
+import {
+  AntiCheatMonitor,
+  type AntiCheatBannerNotice,
+} from "@/lib/client/anticheat";
+import {
+  ReplayRecorder,
+  splitReplayEventsIntoSafeChunks,
+} from "@/lib/client/replay-recorder";
+import { preloadSqlWasm } from "@/lib/client/sql-browser";
+import type { ChoiceId } from "@/lib/seed/default-questions";
+import type {
+  ClientQuestionPayload,
+  ClientStage1QuestionPayload,
+  ClientStage2QuestionPayload,
+  ClientStage3QuestionPayload,
+} from "@/lib/trial/variants";
+import type { CandidateAnswerInput } from "@/lib/validation/arena-schemas";
+
+interface ArenaStatusPayload {
+  batchStatus: "draft" | "lobby" | "running" | "ended";
+  title: string;
+  subtitle: string;
+  durationSeconds: number;
+  endsAt: string | null;
+  serverNow: string;
+  frozen: boolean;
+  participant: {
+    id: number;
+    name: string;
+    status: string;
+    currentStage: number;
+    trustScore: number;
+    disqualifiedReason: string | null;
+  };
+}
+
+interface StageDraftPayload {
+  questionId: number;
+  answerPayload: Record<string, unknown> | null;
+  defenseAnswer: Record<string, unknown> | null;
+}
+
+interface ArenaStagePayload {
+  stage: 1 | 2 | 3;
+  endsAt: string | null;
+  serverNow: string;
+  questions: ClientQuestionPayload[];
+  drafts: StageDraftPayload[];
+}
+
+const MAX_SAFE_SYNC_BYTES = 48_000;
+
+function formatClock(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function getInitialReplaySeqIndex(
+  participantId: number,
+  questionId: number,
+  hasSavedDraft: boolean
+): number {
+  const key = `trial_replay_seq_${participantId}_${questionId}`;
+  try {
+    const stored = sessionStorage.getItem(key);
+    if (stored !== null) {
+      const parsed = Number(stored);
+      if (Number.isInteger(parsed) && parsed >= 0) return parsed;
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+  // Avoid seqIndex collisions on cross-device crash recovery
+  if (hasSavedDraft) {
+    return 1000 + (Math.floor(Date.now() / 1000) % 50_000);
+  }
+  return 0;
+}
+
+function saveReplaySeqIndex(
+  participantId: number,
+  questionId: number,
+  seqIndex: number
+): void {
+  const key = `trial_replay_seq_${participantId}_${questionId}`;
+  try {
+    sessionStorage.setItem(key, String(seqIndex));
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export default function ArenaPage() {
+  const router = useRouter();
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [batchTitle, setBatchTitle] = useState("The Trial");
+  const [batchSubtitle, setBatchSubtitle] = useState("");
+  const [participantId, setParticipantId] = useState<number>(0);
+  const [participantName, setParticipantName] = useState("");
+  const [currentStage, setCurrentStage] = useState<1 | 2 | 3>(1);
+  const [questions, setQuestions] = useState<ClientQuestionPayload[]>([]);
+  const [frozenReason, setFrozenReason] = useState<string | null>(null);
+
+  const [remainingMs, setRemainingMs] = useState<number | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(true);
+  const [notice, setNotice] = useState<AntiCheatBannerNotice | null>(null);
+  const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "error">("idle");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [autoSubmitting, setAutoSubmitting] = useState(false);
+
+  // Stage 1 / 2 / 3 candidate answer states
+  const [stage1Answers, setStage1Answers] = useState<
+    Record<number, ChoiceId | undefined>
+  >({});
+  const [stage2Sql, setStage2Sql] = useState<Record<number, string>>({});
+  const [stage3Code, setStage3Code] = useState<Record<number, string>>({});
+  const [stage3CodeLocked, setStage3CodeLocked] = useState<
+    Record<number, boolean>
+  >({});
+  const [stage3Defense, setStage3Defense] = useState<
+    Record<number, ChoiceId | undefined>
+  >({});
+  const [stage3DefenseLocked, setStage3DefenseLocked] = useState<
+    Record<number, boolean>
+  >({});
+
+  // Mutable refs for timers, sync closures, and recorders
+  const endsAtMsRef = useRef<number | null>(null);
+  const clockOffsetMsRef = useRef<number>(0);
+  const currentStageRef = useRef<1 | 2 | 3>(1);
+  const participantIdRef = useRef<number>(0);
+  const questionsRef = useRef<ClientQuestionPayload[]>([]);
+  const stage1Ref = useRef(stage1Answers);
+  const stage2Ref = useRef(stage2Sql);
+  const stage3CodeRef = useRef(stage3Code);
+  const stage3CodeLockedRef = useRef(stage3CodeLocked);
+  const stage3DefenseRef = useRef(stage3Defense);
+  const dirtyQuestionsRef = useRef<Set<number>>(new Set());
+  const replayRecordersRef = useRef<Map<number, ReplayRecorder>>(new Map());
+  const replaySeqRef = useRef<Map<number, number>>(new Map());
+  const antiCheatRef = useRef<AntiCheatMonitor | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
+  const finalSubmitTriggeredRef = useRef<boolean>(false);
+  const frozenRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    stage1Ref.current = stage1Answers;
+    stage2Ref.current = stage2Sql;
+    stage3CodeRef.current = stage3Code;
+    stage3CodeLockedRef.current = stage3CodeLocked;
+    stage3DefenseRef.current = stage3Defense;
+    currentStageRef.current = currentStage;
+    participantIdRef.current = participantId;
+    questionsRef.current = questions;
+  }, [
+    stage1Answers,
+    stage2Sql,
+    stage3Code,
+    stage3CodeLocked,
+    stage3Defense,
+    currentStage,
+    participantId,
+    questions,
+  ]);
+
+  const buildAnswersForStage = useCallback(
+    (stage: 1 | 2 | 3, onlyDirty: boolean): CandidateAnswerInput[] => {
+      const qs = questionsRef.current;
+      const items: CandidateAnswerInput[] = [];
+
+      for (const q of qs) {
+        if (onlyDirty && !dirtyQuestionsRef.current.has(q.id)) {
+          continue;
+        }
+        if (stage === 1 && q.stage === 1) {
+          const selected = stage1Ref.current[q.id];
+          if (selected) {
+            items.push({
+              questionId: q.id,
+              answerPayload: { selectedOption: selected },
+            });
+          }
+        } else if (stage === 2 && q.stage === 2) {
+          const sqlText = stage2Ref.current[q.id] ?? q.code ?? "";
+          items.push({
+            questionId: q.id,
+            answerPayload: { sql: sqlText },
+          });
+        } else if (stage === 3 && q.stage === 3) {
+          const codeText = stage3CodeRef.current[q.id] ?? q.code ?? "";
+          const locked = Boolean(stage3CodeLockedRef.current[q.id]);
+          const defenseChoice = stage3DefenseRef.current[q.id];
+          items.push({
+            questionId: q.id,
+            answerPayload: locked
+              ? { code: codeText, codeLocked: true }
+              : { code: codeText },
+            defenseAnswer: defenseChoice
+              ? { selectedOption: defenseChoice }
+              : null,
+          });
+        }
+      }
+
+      return items;
+    },
+    []
+  );
+
+  const hydrateStagePayload = useCallback(
+    (payload: ArenaStagePayload, pid: number) => {
+      currentStageRef.current = payload.stage;
+      setCurrentStage(payload.stage);
+      setQuestions(payload.questions);
+      questionsRef.current = payload.questions;
+      dirtyQuestionsRef.current.clear();
+
+      if (payload.endsAt) {
+        endsAtMsRef.current = Date.parse(payload.endsAt);
+      }
+      clockOffsetMsRef.current = Date.parse(payload.serverNow) - Date.now();
+
+      const draftMap = new Map(
+        payload.drafts.map((d) => [d.questionId, d] as const)
+      );
+
+      if (payload.stage === 1) {
+        const nextS1: Record<number, ChoiceId | undefined> = {};
+        for (const q of payload.questions) {
+          const draft = draftMap.get(q.id);
+          const opt = draft?.answerPayload?.selectedOption;
+          if (opt === "A" || opt === "B" || opt === "C" || opt === "D") {
+            nextS1[q.id] = opt;
+          }
+        }
+        setStage1Answers(nextS1);
+      } else if (payload.stage === 2) {
+        void preloadSqlWasm();
+        const nextS2: Record<number, string> = {};
+        const nowMs = Date.now();
+        for (const q of payload.questions) {
+          const draft = draftMap.get(q.id);
+          const savedSql =
+            typeof draft?.answerPayload?.sql === "string"
+              ? draft.answerPayload.sql
+              : q.code;
+          nextS2[q.id] = savedSql;
+          replayRecordersRef.current.set(q.id, new ReplayRecorder(nowMs, savedSql));
+          replaySeqRef.current.set(
+            q.id,
+            getInitialReplaySeqIndex(pid, q.id, Boolean(draft))
+          );
+        }
+        setStage2Sql(nextS2);
+      } else {
+        const nextCode: Record<number, string> = {};
+        const nextLocked: Record<number, boolean> = {};
+        const nextDef: Record<number, ChoiceId | undefined> = {};
+        const nextDefLocked: Record<number, boolean> = {};
+        const nowMs = Date.now();
+
+        for (const q of payload.questions) {
+          const draft = draftMap.get(q.id);
+          const savedCode =
+            typeof draft?.answerPayload?.code === "string"
+              ? draft.answerPayload.code
+              : q.code;
+          const isCodeLocked = Boolean(draft?.answerPayload?.codeLocked);
+          const defOpt = draft?.defenseAnswer?.selectedOption;
+          const validDef =
+            defOpt === "A" || defOpt === "B" || defOpt === "C" || defOpt === "D"
+              ? defOpt
+              : undefined;
+
+          nextCode[q.id] = savedCode;
+          nextLocked[q.id] = isCodeLocked;
+          nextDef[q.id] = validDef;
+          nextDefLocked[q.id] = Boolean(validDef);
+
+          replayRecordersRef.current.set(q.id, new ReplayRecorder(nowMs, savedCode));
+          replaySeqRef.current.set(
+            q.id,
+            getInitialReplaySeqIndex(pid, q.id, Boolean(draft))
+          );
+        }
+
+        setStage3Code(nextCode);
+        setStage3CodeLocked(nextLocked);
+        setStage3Defense(nextDef);
+        setStage3DefenseLocked(nextDefLocked);
+      }
+    },
+    []
+  );
+
+  const lockFrozenScreen = useCallback((reason?: string | null) => {
+    frozenRef.current = true;
+    setFrozenReason(
+      reason ||
+        "Your examination session has been frozen by the Proctor. Please check in on Zoom."
+    );
+    antiCheatRef.current?.detach();
+  }, []);
+
+  const syncNow = useCallback(
+    async (forceAllDrafts = false) => {
+      if (frozenRef.current || finalSubmitTriggeredRef.current) return;
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      setSyncStatus("syncing");
+
+      try {
+        const drafts = buildAnswersForStage(
+          currentStageRef.current,
+          !forceAllDrafts
+        );
+        const sentDraftIds = new Set(drafts.map((d) => d.questionId));
+        const integrityEvents = antiCheatRef.current?.flushQueuedEvents() ?? [];
+
+        // Collect pending replay chunks across Stage 2/3 recorders
+        const replayPayloads: Array<{
+          questionId: number;
+          seqIndex: number;
+          events: unknown[];
+        }> = [];
+        for (const [questionId, recorder] of replayRecordersRef.current.entries()) {
+          const events = recorder.flushEvents();
+          if (events.length === 0) continue;
+          const safeBatches = splitReplayEventsIntoSafeChunks(events, {
+            maxEventsPerChunk: 250,
+            maxChunkBytes: 24_000,
+          });
+          let seq = replaySeqRef.current.get(questionId) ?? 0;
+          for (const batch of safeBatches) {
+            replayPayloads.push({
+              questionId,
+              seqIndex: seq,
+              events: batch,
+            });
+            seq++;
+          }
+          replaySeqRef.current.set(questionId, seq);
+          saveReplaySeqIndex(participantIdRef.current, questionId, seq);
+        }
+
+        const encoder = new TextEncoder();
+        let pendingDrafts = drafts;
+        let pendingIntegrity = integrityEvents;
+        let chunkIdx = 0;
+
+        do {
+          const batchChunks: typeof replayPayloads = [];
+          while (chunkIdx < replayPayloads.length) {
+            const candidate = [...batchChunks, replayPayloads[chunkIdx]!];
+            const candidateBody = JSON.stringify({
+              drafts: pendingDrafts,
+              replayChunks: candidate,
+              integrityEvents: pendingIntegrity,
+            });
+            if (
+              batchChunks.length > 0 &&
+              encoder.encode(candidateBody).length > MAX_SAFE_SYNC_BYTES
+            ) {
+              break;
+            }
+            batchChunks.push(replayPayloads[chunkIdx]!);
+            chunkIdx++;
+            if (encoder.encode(candidateBody).length > MAX_SAFE_SYNC_BYTES * 0.75) {
+              break;
+            }
+          }
+
+          const res = await fetch("/api/arena/sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              drafts: pendingDrafts,
+              replayChunks: batchChunks,
+              integrityEvents: pendingIntegrity,
+            }),
+          });
+
+          if (res.status === 401) {
+            router.replace("/join");
+            return;
+          }
+
+          const data = (await res.json().catch(() => ({}))) as {
+            frozen?: boolean;
+            endsAt?: string | null;
+            error?: string;
+          };
+
+          if (data.frozen) {
+            lockFrozenScreen(data.error);
+            return;
+          }
+
+          if (!res.ok) {
+            setSyncStatus("error");
+            return;
+          }
+
+          if (data.endsAt) {
+            endsAtMsRef.current = Date.parse(data.endsAt);
+          }
+
+          for (const qid of sentDraftIds) {
+            dirtyQuestionsRef.current.delete(qid);
+          }
+          pendingDrafts = [];
+          pendingIntegrity = [];
+        } while (chunkIdx < replayPayloads.length);
+
+        setSyncStatus("idle");
+      } catch {
+        setSyncStatus("error");
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [buildAnswersForStage, lockFrozenScreen, router]
+  );
+
+  const finalizeExamination = useCallback(
+    async (isAuto: boolean) => {
+      if (finalSubmitTriggeredRef.current || frozenRef.current) return;
+      finalSubmitTriggeredRef.current = true;
+      setIsSubmitting(true);
+      if (isAuto) {
+        setAutoSubmitting(true);
+      }
+
+      try {
+        // Flush any final replay deltas & integrity events before final submit
+        syncInFlightRef.current = false;
+        const finalIntegrity = antiCheatRef.current?.flushQueuedEvents() ?? [];
+        const finalReplays: Array<{
+          questionId: number;
+          seqIndex: number;
+          events: unknown[];
+        }> = [];
+        for (const [qid, rec] of replayRecordersRef.current.entries()) {
+          const evs = rec.flushEvents();
+          if (evs.length > 0) {
+            const seq = replaySeqRef.current.get(qid) ?? 0;
+            finalReplays.push({ questionId: qid, seqIndex: seq, events: evs });
+            replaySeqRef.current.set(qid, seq + 1);
+            saveReplaySeqIndex(participantIdRef.current, qid, seq + 1);
+          }
+        }
+
+        if (finalIntegrity.length > 0 || finalReplays.length > 0) {
+          await fetch("/api/arena/sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              drafts: [],
+              replayChunks: finalReplays.slice(0, 10),
+              integrityEvents: finalIntegrity.slice(0, 50),
+            }),
+          }).catch(() => undefined);
+        }
+
+        const answers = buildAnswersForStage(currentStageRef.current, false);
+        const res = await fetch("/api/arena/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answers }),
+        });
+
+        if (res.status === 401) {
+          router.replace("/join");
+          return;
+        }
+
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          frozen?: boolean;
+          error?: string;
+        };
+
+        if (data.frozen) {
+          lockFrozenScreen(data.error);
+          return;
+        }
+
+        if (res.ok && data.ok) {
+          antiCheatRef.current?.detach();
+          router.replace("/submitted");
+          return;
+        }
+
+        finalSubmitTriggeredRef.current = false;
+        setAutoSubmitting(false);
+        setNotice({
+          eventType: "window_blur",
+          severity: "medium",
+          message: data.error || "Unable to submit exam. Please click Submit again.",
+          atMs: Date.now(),
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [buildAnswersForStage, lockFrozenScreen, router]
+  );
+
+  // Initial session + stage load
+  useEffect(() => {
+    let cancelled = false;
+
+    const init = async () => {
+      try {
+        const statusRes = await fetch("/api/arena/status", { cache: "no-store" });
+        if (cancelled) return;
+
+        if (statusRes.status === 401) {
+          router.replace("/join");
+          return;
+        }
+
+        if (!statusRes.ok) {
+          setLoadError("Failed to load examination status.");
+          setLoading(false);
+          return;
+        }
+
+        const statusData = (await statusRes.json()) as ArenaStatusPayload;
+        if (cancelled) return;
+
+        setBatchTitle(statusData.title || "The Trial");
+        setBatchSubtitle(statusData.subtitle || "");
+        setParticipantId(statusData.participant.id);
+        setParticipantName(statusData.participant.name);
+
+        if (statusData.frozen || statusData.participant.status === "frozen") {
+          lockFrozenScreen(statusData.participant.disqualifiedReason);
+          setLoading(false);
+          return;
+        }
+
+        if (statusData.participant.status === "submitted") {
+          router.replace("/submitted");
+          return;
+        }
+
+        if (
+          statusData.batchStatus === "lobby" ||
+          statusData.batchStatus === "draft"
+        ) {
+          router.replace("/lobby");
+          return;
+        }
+
+        const stageRes = await fetch("/api/arena/stage", { cache: "no-store" });
+        if (cancelled) return;
+
+        if (stageRes.status === 401) {
+          router.replace("/join");
+          return;
+        }
+
+        if (!stageRes.ok) {
+          const err = (await stageRes.json().catch(() => ({}))) as {
+            error?: string;
+            frozen?: boolean;
+            submitted?: boolean;
+          };
+          if (err.frozen) {
+            lockFrozenScreen(err.error);
+            setLoading(false);
+            return;
+          }
+          if (err.submitted) {
+            router.replace("/submitted");
+            return;
+          }
+          setLoadError(err.error || "Unable to open active stage.");
+          setLoading(false);
+          return;
+        }
+
+        const stageData = (await stageRes.json()) as ArenaStagePayload;
+        if (cancelled) return;
+        hydrateStagePayload(stageData, statusData.participant.id);
+        setLoading(false);
+      } catch {
+        if (!cancelled) {
+          setLoadError("Network error while initializing Arena.");
+          setLoading(false);
+        }
+      }
+    };
+
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateStagePayload, lockFrozenScreen, router]);
+
+  // Mount AntiCheatMonitor once loaded and not frozen
+  useEffect(() => {
+    if (loading || frozenReason) return;
+
+    const rafId = requestAnimationFrame(() => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    });
+    const monitor = new AntiCheatMonitor({
+      enabled: true,
+      highSeverityDebounceMs: 2000,
+      onHighSeverityFlush: () => {
+        void syncNow(false);
+      },
+      onNotice: (n) => setNotice(n),
+      onFullscreenStateChange: (fs) => setIsFullscreen(fs),
+    });
+    antiCheatRef.current = monitor;
+    monitor.attach();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      monitor.detach();
+      if (antiCheatRef.current === monitor) {
+        antiCheatRef.current = null;
+      }
+    };
+  }, [frozenReason, loading, syncNow]);
+
+  // Jittered 12-18s periodic sync + status check
+  useEffect(() => {
+    if (loading || frozenReason) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const loop = async () => {
+      await syncNow(false);
+      if (cancelled || frozenRef.current || finalSubmitTriggeredRef.current) return;
+
+      // Also check status to catch Proctor manual freeze or early batch end promptly
+      try {
+        const res = await fetch("/api/arena/status", { cache: "no-store" });
+        if (res.status === 401) {
+          router.replace("/join");
+          return;
+        }
+        if (res.ok) {
+          const status = (await res.json()) as ArenaStatusPayload;
+          if (status.frozen || status.participant.status === "frozen") {
+            lockFrozenScreen(status.participant.disqualifiedReason);
+            return;
+          }
+          if (status.participant.status === "submitted") {
+            router.replace("/submitted");
+            return;
+          }
+          if (status.endsAt) {
+            endsAtMsRef.current = Date.parse(status.endsAt);
+          }
+          clockOffsetMsRef.current = Date.parse(status.serverNow) - Date.now();
+
+          if (status.batchStatus === "ended" && !finalSubmitTriggeredRef.current) {
+            void finalizeExamination(true);
+            return;
+          }
+        }
+      } catch {
+        // Ignore transient status poll error
+      }
+
+      if (!cancelled) {
+        const jitterMs = 12_000 + Math.floor(Math.random() * 6000);
+        timer = setTimeout(loop, jitterMs);
+      }
+    };
+
+    const initialJitterMs = 12_000 + Math.floor(Math.random() * 6000);
+    timer = setTimeout(loop, initialJitterMs);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [finalizeExamination, frozenReason, loading, lockFrozenScreen, router, syncNow]);
+
+  // Authoritative 250ms countdown clock + 0-2500ms jittered auto-submit at 00:00
+  useEffect(() => {
+    if (loading || frozenReason) return;
+
+    let autoSubmitTimer: ReturnType<typeof setTimeout> | null = null;
+    const interval = setInterval(() => {
+      if (endsAtMsRef.current === null || frozenRef.current) return;
+
+      const serverNowApprox = Date.now() + clockOffsetMsRef.current;
+      const rem = Math.max(0, endsAtMsRef.current - serverNowApprox);
+      setRemainingMs(rem);
+
+      if (rem === 0 && !finalSubmitTriggeredRef.current && autoSubmitTimer === null) {
+        setAutoSubmitting(true);
+        const jitterMs = Math.floor(Math.random() * 2501);
+        autoSubmitTimer = setTimeout(() => {
+          void finalizeExamination(true);
+        }, jitterMs);
+      }
+    }, 250);
+
+    return () => {
+      clearInterval(interval);
+      if (autoSubmitTimer !== null) clearTimeout(autoSubmitTimer);
+    };
+  }, [finalizeExamination, frozenReason, loading]);
+
+  const handleStageSubmit = async (stage: 1 | 2) => {
+    if (isSubmitting || frozenRef.current) return;
+    setIsSubmitting(true);
+    try {
+      await syncNow(false);
+      const answers = buildAnswersForStage(stage, false);
+      const res = await fetch("/api/arena/submit-stage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage, answers }),
+      });
+
+      if (res.status === 401) {
+        router.replace("/join");
+        return;
+      }
+
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        frozen?: boolean;
+        error?: string;
+      };
+
+      if (data.frozen) {
+        lockFrozenScreen(data.error);
+        return;
+      }
+
+      if (!res.ok || !data.ok) {
+        setNotice({
+          eventType: "window_blur",
+          severity: "medium",
+          message: data.error || "Could not lock stage. Please retry.",
+          atMs: Date.now(),
+        });
+        return;
+      }
+
+      const nextStageRes = await fetch("/api/arena/stage", { cache: "no-store" });
+      if (nextStageRes.ok) {
+        const nextPayload = (await nextStageRes.json()) as ArenaStagePayload;
+        hydrateStagePayload(nextPayload, participantIdRef.current);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+        <div className="flex items-center gap-3 font-mono text-sm text-[var(--text-secondary)]">
+          <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-focus)]" />
+          <span>Initializing Dark Arena...</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (frozenReason) {
+    return (
+      <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+        <div className="w-full max-w-lg rounded-md border border-[var(--status-danger)]/60 bg-[var(--bg-surface)] p-6 space-y-4">
+          <div className="flex items-center gap-3 text-[var(--status-danger)]">
+            <ShieldAlert className="h-6 w-6 shrink-0" />
+            <h1 className="text-lg font-semibold">
+              Examination Locked &mdash; Session Frozen
+            </h1>
+          </div>
+          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+            {frozenReason}
+          </p>
+          <div className="rounded border border-[var(--border-hairline)] bg-[#090B0E] p-3 font-mono text-xs text-[var(--text-muted)]">
+            Candidate: {participantName} · Access suspended by Proctor.
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
+          <h1 className="text-base font-semibold text-[var(--status-danger)]">
+            Arena Unavailable
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)]">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => router.replace("/join")}
+            className="rounded bg-[var(--bg-elevated)] border border-[var(--border-hairline)] px-4 py-2 text-xs font-medium text-[var(--text-primary)]"
+          >
+            Return to Entry
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  const timerColor =
+    remainingMs !== null && remainingMs <= 30_000
+      ? "border-[var(--status-danger)]/60 bg-[var(--status-danger)]/15 text-[var(--status-danger)]"
+      : remainingMs !== null && remainingMs <= 120_000
+        ? "border-[var(--status-warn)]/60 bg-[var(--status-warn)]/15 text-[var(--status-warn)]"
+        : "border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-primary)]";
+
+  return (
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
+      {/* Sticky top bar */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] font-mono text-xs font-semibold text-[var(--accent-focus)]">
+              TT
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                {batchTitle}
+              </div>
+              <div className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+                {participantName}
+                {batchSubtitle ? ` · ${batchSubtitle}` : ""}
+              </div>
+            </div>
+          </div>
+
+          {/* Monotonic Stage Stepper */}
+          <nav
+            aria-label="Examination Stages"
+            className="hidden md:flex items-center gap-2 font-mono text-xs"
+          >
+            {(
+              [
+                { num: 1, label: "1. Canvas & Logic" },
+                { num: 2, label: "2. Clinic SQL" },
+                { num: 3, label: "3. JS Debug & Defense" },
+              ] as const
+            ).map((s) => {
+              const isCurrent = currentStage === s.num;
+              const isCompleted = currentStage > s.num;
+              return (
+                <div
+                  key={s.num}
+                  className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 ${
+                    isCurrent
+                      ? "border-[var(--accent-focus)] bg-[var(--accent-focus)]/15 text-[var(--text-primary)]"
+                      : isCompleted
+                        ? "border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 text-[var(--status-clean)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                  }`}
+                >
+                  {isCompleted ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : !isCurrent ? (
+                    <Lock className="h-3 w-3" />
+                  ) : null}
+                  <span>{s.label}</span>
+                </div>
+              );
+            })}
+          </nav>
+
+          {/* Sync, Fullscreen, Authoritative Countdown */}
+          <div className="flex items-center gap-2.5">
+            <span
+              className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]"
+              title="Telemetry & Draft Sync"
+            >
+              <Wifi
+                className={`h-3 w-3 ${
+                  syncStatus === "error"
+                    ? "text-[var(--status-danger)]"
+                    : syncStatus === "syncing"
+                      ? "text-[var(--accent-focus)]"
+                      : "text-[var(--status-clean)]"
+                }`}
+              />
+              <span>
+                {syncStatus === "syncing"
+                  ? "Syncing"
+                  : syncStatus === "error"
+                    ? "Retry Sync"
+                    : "Synced"}
+              </span>
+            </span>
+
+            {!isFullscreen && (
+              <button
+                type="button"
+                onClick={() => {
+                  void document.documentElement.requestFullscreen?.().catch(() => undefined);
+                }}
+                className="inline-flex items-center gap-1 rounded border border-[var(--status-warn)]/50 bg-[var(--status-warn)]/15 px-2.5 py-1 font-mono text-[11px] text-[var(--status-warn)] hover:bg-[var(--status-warn)]/25"
+              >
+                <Expand className="h-3 w-3" />
+                <span className="hidden sm:inline">Fullscreen</span>
+              </button>
+            )}
+
+            <div
+              className={`inline-flex items-center gap-1.5 rounded border px-3 py-1 font-mono text-sm font-semibold tabular-nums ${timerColor}`}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              <span>
+                {remainingMs === null ? "--:--" : formatClock(remainingMs)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Non-blocking warning banner */}
+      {notice && (
+        <div className="border-b border-[var(--status-warn)]/30 bg-[var(--status-warn)]/10 px-4 py-2">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 text-xs text-[var(--status-warn)]">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>{notice.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="font-mono text-[11px] underline hover:opacity-80"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Stage Workspace */}
+      <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+        {currentStage === 1 && (
+          <Stage1View
+            questions={questions as ClientStage1QuestionPayload[]}
+            answers={stage1Answers}
+            onSelectAnswer={(questionId, choice) => {
+              dirtyQuestionsRef.current.add(questionId);
+              setStage1Answers((prev) => ({ ...prev, [questionId]: choice }));
+            }}
+            onCanaryTriggered={() => {
+              antiCheatRef.current?.reportCanaryTriggered({
+                stage: currentStageRef.current,
+              });
+            }}
+            onSubmitStage={() => handleStageSubmit(1)}
+            isSubmitting={isSubmitting}
+          />
+        )}
+
+        {currentStage === 2 && (
+          <Stage2SqlView
+            questions={questions as ClientStage2QuestionPayload[]}
+            sqlByQuestion={stage2Sql}
+            onChangeSql={(questionId, prevSql, nextSql) => {
+              dirtyQuestionsRef.current.add(questionId);
+              setStage2Sql((prev) => ({ ...prev, [questionId]: nextSql }));
+              const nowMs = Date.now();
+              replayRecordersRef.current.get(questionId)?.recordChange(nextSql, nowMs);
+              antiCheatRef.current?.recordEditorInput(
+                questionId,
+                prevSql,
+                nextSql,
+                nowMs
+              );
+            }}
+            onSubmitStage={() => handleStageSubmit(2)}
+            isSubmitting={isSubmitting}
+          />
+        )}
+
+        {currentStage === 3 && (
+          <Stage3DebugView
+            questions={questions as ClientStage3QuestionPayload[]}
+            codeByQuestion={stage3Code}
+            codeLockedByQuestion={stage3CodeLocked}
+            defenseByQuestion={stage3Defense}
+            defenseLockedByQuestion={stage3DefenseLocked}
+            onChangeCode={(questionId, prevCode, nextCode) => {
+              dirtyQuestionsRef.current.add(questionId);
+              setStage3Code((prev) => ({ ...prev, [questionId]: nextCode }));
+              const nowMs = Date.now();
+              replayRecordersRef.current.get(questionId)?.recordChange(nextCode, nowMs);
+              antiCheatRef.current?.recordEditorInput(
+                questionId,
+                prevCode,
+                nextCode,
+                nowMs
+              );
+            }}
+            onLockCode={async (questionId) => {
+              dirtyQuestionsRef.current.add(questionId);
+              stage3CodeLockedRef.current = {
+                ...stage3CodeLockedRef.current,
+                [questionId]: true,
+              };
+              setStage3CodeLocked((prev) => ({ ...prev, [questionId]: true }));
+              await syncNow(false);
+            }}
+            onSelectDefense={(questionId, choice) => {
+              dirtyQuestionsRef.current.add(questionId);
+              setStage3Defense((prev) => ({ ...prev, [questionId]: choice }));
+            }}
+            onCompleteDefense={async (questionId) => {
+              dirtyQuestionsRef.current.add(questionId);
+              setStage3DefenseLocked((prev) => ({ ...prev, [questionId]: true }));
+              await syncNow(false);
+            }}
+            onSubmitExam={() => finalizeExamination(false)}
+            isSubmitting={isSubmitting}
+          />
+        )}
+      </div>
+
+      {/* 00:00 Auto-Submit Lockout Overlay */}
+      {autoSubmitting && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
+          <div className="w-full max-w-sm rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center space-y-3">
+            <Loader2 className="mx-auto h-6 w-6 animate-spin text-[var(--accent-focus)]" />
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              Time Expired &mdash; Submitting Examination
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Synchronizing your final answers and closing the session...
+            </p>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
