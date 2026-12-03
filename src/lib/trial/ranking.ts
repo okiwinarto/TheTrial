@@ -39,11 +39,10 @@ export function rankParticipants<T extends RankableParticipant>(
     if (b.technicalScore !== a.technicalScore) {
       return b.technicalScore - a.technicalScore;
     }
-    const timeDiff =
-      normalizeCompletionSeconds(a.completionSeconds) -
-      normalizeCompletionSeconds(b.completionSeconds);
-    if (timeDiff !== 0) {
-      return timeDiff;
+    const aTime = normalizeCompletionSeconds(a.completionSeconds);
+    const bTime = normalizeCompletionSeconds(b.completionSeconds);
+    if (aTime !== bTime) {
+      return aTime < bTime ? -1 : 1;
     }
     if (b.trustScore !== a.trustScore) {
       return b.trustScore - a.trustScore;

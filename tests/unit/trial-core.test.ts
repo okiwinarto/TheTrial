@@ -170,4 +170,13 @@ describe("variants, trust score, and ranking", () => {
     ]);
     expect(ranked.map((r) => r.name)).toEqual(["Finished", "Unfinished"]);
   });
+
+  it("breaks ties by trustScore DESC and id ASC when multiple peers have null completionSeconds", () => {
+    const ranked = rankParticipants([
+      { id: 30, name: "LowTrust", technicalScore: 50, completionSeconds: null, trustScore: 70, isFrozen: false },
+      { id: 20, name: "HighTrustId20", technicalScore: 50, completionSeconds: null, trustScore: 95, isFrozen: false },
+      { id: 10, name: "HighTrustId10", technicalScore: 50, completionSeconds: null, trustScore: 95, isFrozen: false },
+    ]);
+    expect(ranked.map((r) => r.name)).toEqual(["HighTrustId10", "HighTrustId20", "LowTrust"]);
+  });
 });
