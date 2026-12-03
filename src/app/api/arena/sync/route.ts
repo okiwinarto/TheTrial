@@ -1,0 +1,242 @@
+import { and, eq, sql } from "drizzle-orm";
+import { getDb } from "@/db/index";
+import {
+  codeReplayChunks,
+  integrityEvents,
+  participants,
+  questions,
+  submissions,
+} from "@/db/schema";
+import { jsonNoStore, safeServerError } from "@/lib/api/http";
+import {
+  fetchBatchSnapshotCached,
+  isWithinSubmitGraceWindow,
+  readLimitedSyncJson,
+  requireActiveParticipant,
+  toDateOrNull,
+  toIsoOrNull,
+} from "@/lib/arena/participant-guard";
+import { calculateIntegrityDeduction } from "@/lib/trial/trust-score";
+import { arenaSyncSchema } from "@/lib/validation/arena-schemas";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Persists jittered draft answers (<= 64KB), deduplicated Code Replay chunks, and
+ * server-computed integrity event deductions; returns `{ frozen, endsAt, trustScore }`.
+ */
+export async function POST(request: Request) {
+  try {
+    const auth = await requireActiveParticipant(request);
+    if (!auth.ok) {
+      return auth.response;
+    }
+
+    const limited = await readLimitedSyncJson(request);
+    if (!limited.ok) {
+      return limited.response;
+    }
+
+    const parsed = arenaSyncSchema.safeParse(limited.data);
+    if (!parsed.success) {
+      const issues = parsed.error.issues.slice(0, 8).map((issue) => ({
+        path: issue.path.join("."),
+        message: issue.message,
+      }));
+      return jsonNoStore(
+        { error: issues[0]?.message ?? "Validation failed", issues },
+        { status: 400 }
+      );
+    }
+
+    const { participant } = auth;
+    const batchSnapshot = await fetchBatchSnapshotCached(participant.batchId);
+    if (!batchSnapshot) {
+      return jsonNoStore({ error: "Batch not found" }, { status: 404 });
+    }
+
+    const endsAtIso = toIsoOrNull(batchSnapshot.endsAt);
+
+    if (participant.status === "frozen") {
+      return jsonNoStore(
+        {
+          error: "Participant is frozen",
+          frozen: true,
+          endsAt: endsAtIso,
+          trustScore: participant.trustScore,
+        },
+        { status: 403 }
+      );
+    }
+
+    if (participant.status === "submitted") {
+      return jsonNoStore(
+        {
+          error: "Examination already submitted",
+          frozen: false,
+          endsAt: endsAtIso,
+          trustScore: participant.trustScore,
+        },
+        { status: 403 }
+      );
+    }
+
+    if (
+      batchSnapshot.status === "draft" ||
+      batchSnapshot.status === "lobby"
+    ) {
+      return jsonNoStore(
+        {
+          error: "Examination has not started",
+          frozen: false,
+          endsAt: endsAtIso,
+          trustScore: participant.trustScore,
+        },
+        { status: 403 }
+      );
+    }
+
+    const now = new Date();
+    const endsAt = toDateOrNull(batchSnapshot.endsAt);
+    if (
+      (batchSnapshot.status === "ended" && !endsAt) ||
+      (endsAt && !isWithinSubmitGraceWindow(endsAt, now))
+    ) {
+      return jsonNoStore(
+        {
+          error: "Examination time has expired",
+          frozen: false,
+          endsAt: endsAtIso,
+          trustScore: participant.trustScore,
+        },
+        { status: 403 }
+      );
+    }
+
+    const db = getDb();
+    const batchQuestions = await db
+      .select({
+        id: questions.id,
+        stage: questions.stage,
+        isActive: questions.isActive,
+      })
+      .from(questions)
+      .where(eq(questions.batchId, participant.batchId));
+
+    const questionById = new Map(batchQuestions.map((q) => [q.id, q]));
+
+    for (const draft of parsed.data.drafts) {
+      const q = questionById.get(draft.questionId);
+      if (!q || !q.isActive || q.stage !== participant.currentStage) {
+        continue;
+      }
+
+      await db
+        .insert(submissions)
+        .values({
+          participantId: participant.id,
+          questionId: draft.questionId,
+          stage: q.stage,
+          answerPayloadJson: draft.answerPayload,
+          defenseAnswerJson: draft.defenseAnswer ?? null,
+          isCorrect: false,
+          scoreAwarded: 0,
+          serverVerifiedAt: null,
+          submittedAt: now,
+        })
+        .onDuplicateKeyUpdate({
+          set: {
+            answerPayloadJson: sql`IF(server_verified_at IS NULL, VALUES(answer_payload_json), answer_payload_json)`,
+            defenseAnswerJson: sql`IF(server_verified_at IS NULL, VALUES(defense_answer_json), defense_answer_json)`,
+            submittedAt: sql`IF(server_verified_at IS NULL, VALUES(submitted_at), submitted_at)`,
+          },
+        });
+    }
+
+    const validReplayChunks = parsed.data.replayChunks.filter((chunk) => {
+      const q = questionById.get(chunk.questionId);
+      return Boolean(q && q.isActive && (q.stage === 2 || q.stage === 3));
+    });
+
+    if (validReplayChunks.length > 0) {
+      await db
+        .insert(codeReplayChunks)
+        .values(
+          validReplayChunks.map((chunk) => ({
+            participantId: participant.id,
+            questionId: chunk.questionId,
+            seqIndex: chunk.seqIndex,
+            eventsJson: chunk.events,
+          }))
+        )
+        .onDuplicateKeyUpdate({
+          set: {
+            seqIndex: sql`seq_index`,
+          },
+        });
+    }
+
+    let trustScore = participant.trustScore;
+    if (parsed.data.integrityEvents.length > 0) {
+      await db.insert(integrityEvents).values(
+        parsed.data.integrityEvents.map((ev) => {
+          const { deduction, severity } = calculateIntegrityDeduction(
+            ev.eventType,
+            ev.durationMs
+          );
+          return {
+            participantId: participant.id,
+            batchId: participant.batchId,
+            eventType: ev.eventType,
+            severity,
+            durationMs: ev.durationMs,
+            deduction,
+            metadataJson: ev.metadata ?? null,
+          };
+        })
+      );
+
+      const [sumRow] = await db
+        .select({
+          totalDeduction: sql<number>`COALESCE(SUM(${integrityEvents.deduction}), 0)`,
+        })
+        .from(integrityEvents)
+        .where(eq(integrityEvents.participantId, participant.id));
+
+      const totalDeduction = Number(sumRow?.totalDeduction ?? 0);
+      trustScore = Math.max(0, Math.min(100, 100 - totalDeduction));
+    }
+
+    const nextStatus =
+      batchSnapshot.status === "running" &&
+      (participant.status === "lobby" || participant.status === "not_joined")
+        ? "in_progress"
+        : participant.status;
+
+    await db
+      .update(participants)
+      .set({
+        trustScore,
+        lastSeenAt: now,
+        status: nextStatus,
+        startedAt:
+          nextStatus === "in_progress"
+            ? (participant.startedAt ?? now)
+            : participant.startedAt,
+      })
+      .where(
+        and(
+          eq(participants.id, participant.id),
+          sql`${participants.status} NOT IN ('frozen', 'submitted')`
+        )
+      );
+
+    return jsonNoStore({
+      frozen: false,
+      endsAt: endsAtIso,
+      trustScore,
+    });
+  } catch {
+    return safeServerError("Failed to sync examination state");
+  }
+}
