@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Next.js build outputs
+.next/
+out/
+dist/
+coverage/
+
+# Environment & secrets (keep .env.example committed)
+.env
+.env.*
+!.env.example
+
+# Keys & credentials
+*.pem
+*.key
+id_rsa*
+*service-account*.json
+credentials*.json
+
+# Testing & artifacts
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# OS & logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
