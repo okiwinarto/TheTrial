@@ -1,0 +1,903 @@
+"use client";
+
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Check, Lock, Plus, Save, Trash2, X } from "lucide-react";
+import { AdminNav } from "@/components/admin/AdminNav";
+import { adminFetchJson, type BatchStatus } from "@/components/admin/admin-utils";
+import type {
+  ChoiceId,
+  QuestionConfig,
+  Stage1QuestionConfig,
+} from "@/lib/seed/default-questions";
+
+interface BatchInfo {
+  id: number;
+  title: string;
+  subtitle: string;
+  status: BatchStatus;
+}
+
+interface QuestionItem {
+  id: number;
+  batchId: number;
+  stage: 1 | 2 | 3;
+  orderIndex: number;
+  type: string;
+  title: string;
+  promptTemplate: string;
+  codeTemplate: string;
+  configJson: QuestionConfig;
+  points: number;
+  isActive: boolean;
+}
+
+const CHOICE_IDS: ChoiceId[] = ["A", "B", "C", "D"];
+
+const STAGE_LABELS: Record<1 | 2 | 3, { title: string; badgeClass: string }> = {
+  1: {
+    title: "Stage 1 · Canvas & Logic",
+    badgeClass:
+      "border-[var(--accent-focus)]/40 bg-[var(--accent-focus)]/10 text-[var(--accent-focus)]",
+  },
+  2: {
+    title: "Stage 2 · Live Clinic SQL",
+    badgeClass:
+      "border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 text-[var(--status-clean)]",
+  },
+  3: {
+    title: "Stage 3 · JS Debug & Defense",
+    badgeClass:
+      "border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 text-[var(--status-warn)]",
+  },
+};
+
+function parseParamValue(
+  raw: string,
+  originalValue: string | number
+): string | number {
+  if (typeof originalValue === "number") {
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : originalValue;
+  }
+  return raw;
+}
+
+interface QuestionEditorCardProps {
+  question: QuestionItem;
+  batchId: string;
+  onUnauthorized: () => void;
+  onSaved: (updated: QuestionItem) => void;
+}
+
+function QuestionEditorCard({
+  question,
+  batchId,
+  onUnauthorized,
+  onSaved,
+}: QuestionEditorCardProps) {
+  const [title, setTitle] = useState(question.title);
+  const [promptTemplate, setPromptTemplate] = useState(question.promptTemplate);
+  const [points, setPoints] = useState(String(question.points));
+  const [isActive, setIsActive] = useState(question.isActive);
+  const [variantParams, setVariantParams] = useState<
+    Array<Record<string, string | number>>
+  >(() => question.configJson.variantPool.map((v) => ({ ...v.params })));
+
+  // Stage 1 editable fields
+  const s1Config =
+    question.stage === 1 && question.configJson.stage === 1
+      ? question.configJson
+      : null;
+  const [language, setLanguage] = useState<"javascript" | "php" | "html-css">(
+    s1Config?.language ?? "javascript"
+  );
+  const [codeTemplate, setCodeTemplate] = useState(question.codeTemplate);
+  const [options, setOptions] = useState(
+    () =>
+      s1Config?.options.map((o) => ({ ...o })) ??
+      CHOICE_IDS.map((id) => ({ id, labelTemplate: "" }))
+  );
+  const [answerOptions, setAnswerOptions] = useState<ChoiceId[]>(
+    () => s1Config?.variantPool.map((v) => v.answerOption) ?? []
+  );
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const stageMeta = STAGE_LABELS[question.stage];
+
+  function updateVariantParam(
+    variantIndex: number,
+    key: string,
+    rawValue: string
+  ) {
+    setVariantParams((prev) =>
+      prev.map((row, idx) => {
+        if (idx !== variantIndex) return row;
+        const original =
+          question.configJson.variantPool[variantIndex]?.params[key] ?? "";
+        return {
+          ...row,
+          [key]: parseParamValue(rawValue, original),
+        };
+      })
+    );
+  }
+
+  async function handleSave() {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setSavedNotice(false);
+
+    const parsedPoints = Number(points);
+    if (!Number.isFinite(parsedPoints) || parsedPoints <= 0) {
+      setError("Points must be greater than 0.");
+      setSaving(false);
+      return;
+    }
+
+    const payload: Record<string, unknown> = {
+      id: question.id,
+      title: title.trim(),
+      promptTemplate: promptTemplate.trim(),
+      points: parsedPoints,
+      isActive,
+    };
+
+    if (question.stage === 1 && s1Config) {
+      payload.language = language;
+      payload.codeTemplate = codeTemplate;
+      payload.options = options.map((o) => ({
+        id: o.id,
+        labelTemplate: o.labelTemplate.trim(),
+      }));
+      payload.variantPool = variantParams.map((params, idx) => ({
+        params,
+        answerOption: answerOptions[idx] ?? "A",
+      }));
+    } else if (variantParams.length > 0) {
+      payload.variantParams = variantParams;
+    }
+
+    const res = await adminFetchJson<{ question: QuestionItem }>(
+      `/api/admin/batches/${batchId}/questions`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    );
+
+    setSaving(false);
+    if (res.unauthorized) {
+      onUnauthorized();
+      return;
+    }
+    if (!res.ok || !res.data) {
+      setError(res.error ?? "Failed to update question");
+      return;
+    }
+
+    onSaved(res.data.question);
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 2000);
+  }
+
+  return (
+    <article className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            className={`rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${stageMeta.badgeClass}`}
+          >
+            {stageMeta.title}
+          </span>
+          <span className="font-mono text-xs text-[var(--text-muted)]">
+            Q{question.orderIndex} · ID #{question.id}
+          </span>
+          {question.stage !== 1 && (
+            <span className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+              <Lock className="h-3 w-3" />
+              Grader Harness Locked
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <input
+              type="checkbox"
+              checked={isActive}
+              onChange={(e) => setIsActive(e.target.checked)}
+              className="h-3.5 w-3.5 accent-[var(--status-clean)]"
+            />
+            Active in Arena
+          </label>
+
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              PTS
+            </span>
+            <input
+              type="number"
+              step="0.5"
+              min="0.5"
+              max="100"
+              value={points}
+              onChange={(e) => setPoints(e.target.value)}
+              className="w-20 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-1.5">
+          <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+            Title
+          </label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+          />
+        </div>
+
+        {question.stage === 1 && (
+          <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+              Canvas Language (Stage 1)
+            </label>
+            <select
+              value={language}
+              onChange={(e) =>
+                setLanguage(e.target.value as "javascript" | "php" | "html-css")
+              }
+              className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+            >
+              <option value="javascript">javascript</option>
+              <option value="php">php</option>
+              <option value="html-css">html-css</option>
+            </select>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-1.5">
+        <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+          Prompt Template (supports{" "}
+          <code className="text-[var(--accent-focus)]">{"{{param}}"}</code>{" "}
+          interpolation)
+        </label>
+        <textarea
+          rows={3}
+          value={promptTemplate}
+          onChange={(e) => setPromptTemplate(e.target.value)}
+          className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs leading-relaxed text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+        />
+      </div>
+
+      {question.stage === 1 ? (
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+              Code Canvas Template
+            </label>
+            <textarea
+              rows={6}
+              value={codeTemplate}
+              onChange={(e) => setCodeTemplate(e.target.value)}
+              className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+            />
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {options.map((opt, idx) => (
+              <div key={opt.id} className="space-y-1">
+                <label className="block font-mono text-[11px] text-[var(--text-secondary)]">
+                  Option {opt.id}
+                </label>
+                <input
+                  type="text"
+                  value={opt.labelTemplate}
+                  onChange={(e) =>
+                    setOptions((prev) =>
+                      prev.map((item, i) =>
+                        i === idx
+                          ? { ...item, labelTemplate: e.target.value }
+                          : item
+                      )
+                    )
+                  }
+                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-3 text-xs text-[var(--text-secondary)] space-y-1">
+          <div className="font-mono text-[11px] text-[var(--text-muted)]">
+            {question.stage === 2
+              ? "STAGE 2 SQL CONTRACT: Dataset schema, expected columns, and reference SQL templates are server-locked."
+              : `STAGE 3 JS CONTRACT: Entry "${
+                  question.configJson.stage === 3
+                    ? question.configJson.entryFunctionName
+                    : ""
+                }", hidden unit tests, and defense options are server-locked. Updating points rescales debug/defense split automatically.`}
+          </div>
+          {question.stage === 3 && question.configJson.stage === 3 && (
+            <div className="font-mono text-[11px] text-[var(--status-warn)]">
+              Current Split: Debugging {question.configJson.debuggingPoints} pts ·
+              Defense {question.configJson.defensePoints} pts
+            </div>
+          )}
+        </div>
+      )}
+
+      {variantParams.length > 0 && (
+        <div className="space-y-2">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+            Parameterized Variant Seed Pool ({variantParams.length} variants)
+          </div>
+          <div className="space-y-2">
+            {variantParams.map((paramsRow, vIdx) => {
+              const entries = Object.entries(paramsRow);
+              return (
+                <div
+                  key={vIdx}
+                  className="flex flex-wrap items-center gap-3 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)]/60 p-2.5"
+                >
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    V{vIdx + 1}
+                  </span>
+                  {entries.map(([key, val]) => (
+                    <label
+                      key={key}
+                      className="flex items-center gap-1.5 text-xs"
+                    >
+                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                        {key}:
+                      </span>
+                      <input
+                        type={typeof val === "number" ? "number" : "text"}
+                        value={String(val)}
+                        onChange={(e) =>
+                          updateVariantParam(vIdx, key, e.target.value)
+                        }
+                        className="w-32 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                      />
+                    </label>
+                  ))}
+
+                  {question.stage === 1 && (
+                    <label className="ml-auto flex items-center gap-1.5 text-xs">
+                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                        Answer:
+                      </span>
+                      <select
+                        value={answerOptions[vIdx] ?? "A"}
+                        onChange={(e) =>
+                          setAnswerOptions((prev) =>
+                            prev.map((ans, idx) =>
+                              idx === vIdx ? (e.target.value as ChoiceId) : ans
+                            )
+                          )
+                        }
+                        className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--status-clean)] focus:border-[var(--accent-focus)] focus:outline-none"
+                      >
+                        {CHOICE_IDS.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+          {error}
+        </div>
+      )}
+
+      <div className="flex items-center justify-end gap-3 pt-1">
+        {savedNotice && (
+          <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--status-clean)]">
+            <Check className="h-3.5 w-3.5" />
+            Saved
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => void handleSave()}
+          disabled={saving}
+          className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-focus)] px-4 py-1.5 text-xs font-semibold text-[#06131A] transition-opacity hover:opacity-90 disabled:opacity-50"
+        >
+          <Save className="h-3.5 w-3.5" />
+          {saving ? "Saving..." : "Save Question"}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+/**
+ * Parameterized Question Editor screen for Stages 1-3 + Stage 1 MC question creation.
+ */
+export default function AdminBatchQuestionsPage() {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const batchId = params.id;
+
+  const [batch, setBatch] = useState<BatchInfo | null>(null);
+  const [questions, setQuestions] = useState<QuestionItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [stageFilter, setStageFilter] = useState<0 | 1 | 2 | 3>(0);
+
+  // Add Stage 1 Question modal/form state
+  const [showNewStage1, setShowNewStage1] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newLanguage, setNewLanguage] = useState<"javascript" | "php" | "html-css">(
+    "javascript"
+  );
+  const [newPoints, setNewPoints] = useState("5");
+  const [newPrompt, setNewPrompt] = useState("");
+  const [newCode, setNewCode] = useState("");
+  const [newOptions, setNewOptions] = useState<
+    Array<{ id: ChoiceId; labelTemplate: string }>
+  >(CHOICE_IDS.map((id) => ({ id, labelTemplate: "" })));
+  const [newParamKey, setNewParamKey] = useState("threshold");
+  const [newVariants, setNewVariants] = useState<
+    Array<{ paramValue: string; answerOption: ChoiceId }>
+  >([
+    { paramValue: "10", answerOption: "A" },
+    { paramValue: "25", answerOption: "B" },
+  ]);
+  const [creatingStage1, setCreatingStage1] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const init = async () => {
+      const res = await adminFetchJson<{
+        batch: BatchInfo;
+        questions: QuestionItem[];
+      }>(`/api/admin/batches/${batchId}/questions`);
+      if (cancelled) return;
+      if (res.unauthorized) {
+        router.replace("/admin/login");
+        return;
+      }
+      if (!res.ok || !res.data) {
+        setError(res.error ?? "Failed to load questions");
+        setLoading(false);
+        return;
+      }
+      setError(null);
+      setBatch(res.data.batch);
+      setQuestions(res.data.questions);
+      setLoading(false);
+    };
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, [batchId, router]);
+
+  function handleQuestionSaved(updated: QuestionItem) {
+    setQuestions((prev) =>
+      prev.map((q) => (q.id === updated.id ? updated : q))
+    );
+  }
+
+  async function handleCreateStage1(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (creatingStage1) return;
+
+    setCreateError(null);
+    const pts = Number(newPoints);
+    if (!Number.isFinite(pts) || pts <= 0) {
+      setCreateError("Points must be greater than 0.");
+      return;
+    }
+
+    if (newOptions.some((o) => !o.labelTemplate.trim())) {
+      setCreateError("All four options (A, B, C, D) must be filled.");
+      return;
+    }
+
+    const key = newParamKey.trim() || "seed";
+    const variantPool: Stage1QuestionConfig["variantPool"] = newVariants.map(
+      (v) => {
+        const num = Number(v.paramValue);
+        const val =
+          v.paramValue.trim() !== "" && Number.isFinite(num)
+            ? num
+            : v.paramValue.trim() || "1";
+        return {
+          params: { [key]: val },
+          answerOption: v.answerOption,
+        };
+      }
+    );
+
+    setCreatingStage1(true);
+    const res = await adminFetchJson<{ question: QuestionItem }>(
+      `/api/admin/batches/${batchId}/questions`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          stage: 1,
+          title: newTitle.trim(),
+          promptTemplate: newPrompt.trim(),
+          codeTemplate: newCode,
+          language: newLanguage,
+          points: pts,
+          isActive: true,
+          options: newOptions.map((o) => ({
+            id: o.id,
+            labelTemplate: o.labelTemplate.trim(),
+          })),
+          variantPool,
+        }),
+      }
+    );
+    setCreatingStage1(false);
+
+    if (res.unauthorized) {
+      router.replace("/admin/login");
+      return;
+    }
+    if (!res.ok || !res.data) {
+      setCreateError(res.error ?? "Failed to create Stage 1 question");
+      return;
+    }
+
+    setQuestions((prev) => [...prev, res.data!.question]);
+    setShowNewStage1(false);
+    setNewTitle("");
+    setNewPrompt("");
+    setNewCode("");
+    setNewOptions(CHOICE_IDS.map((id) => ({ id, labelTemplate: "" })));
+  }
+
+  const visibleQuestions = useMemo(() => {
+    if (stageFilter === 0) return questions;
+    return questions.filter((q) => q.stage === stageFilter);
+  }, [questions, stageFilter]);
+
+  return (
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <AdminNav
+        batchId={batchId}
+        batchTitle={batch?.title}
+        batchSubtitle={batch?.subtitle}
+        batchStatus={batch?.status}
+      />
+
+      <main className="mx-auto max-w-7xl space-y-6 px-5 py-7">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">
+              Parameterized Question Bank
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Tune variant seed ranges, prompts, point weights, and active flags, or add custom Stage 1 Canvas MC challenges.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowNewStage1((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] hover:opacity-90"
+          >
+            {showNewStage1 ? (
+              <>
+                <X className="h-3.5 w-3.5" />
+                Close Builder
+              </>
+            ) : (
+              <>
+                <Plus className="h-3.5 w-3.5" />
+                Add Stage 1 MC Question
+              </>
+            )}
+          </button>
+        </div>
+
+        {error && (
+          <div className="rounded border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 px-4 py-3 text-xs text-[#FCA5A5]">
+            {error}
+          </div>
+        )}
+
+        {showNewStage1 && (
+          <form
+            onSubmit={handleCreateStage1}
+            className="rounded-lg border border-[var(--accent-focus)]/40 bg-[var(--bg-surface)] p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                New Stage 1 Canvas & Logic Question
+              </h3>
+              <span className="font-mono text-[11px] text-[var(--accent-focus)]">
+                MC_BUG_SPOT
+              </span>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-1 sm:col-span-1">
+                <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                  Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="e.g. Off-by-one Discount Guard"
+                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                  Language
+                </label>
+                <select
+                  value={newLanguage}
+                  onChange={(e) =>
+                    setNewLanguage(
+                      e.target.value as "javascript" | "php" | "html-css"
+                    )
+                  }
+                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                >
+                  <option value="javascript">javascript</option>
+                  <option value="php">php</option>
+                  <option value="html-css">html-css</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                  Points
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="100"
+                  value={newPoints}
+                  onChange={(e) => setNewPoints(e.target.value)}
+                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                Prompt Template *
+              </label>
+              <textarea
+                rows={2}
+                required
+                value={newPrompt}
+                onChange={(e) => setNewPrompt(e.target.value)}
+                placeholder="Given threshold {{threshold}}, what value does the snippet return?"
+                className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                Code Canvas Snippet *
+              </label>
+              <textarea
+                rows={4}
+                required
+                value={newCode}
+                onChange={(e) => setNewCode(e.target.value)}
+                placeholder={"function check(n) {\n  return n > {{threshold}} ? 'PASS' : 'FAIL';\n}"}
+                className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {newOptions.map((opt, idx) => (
+                <div key={opt.id} className="space-y-1">
+                  <label className="block font-mono text-[11px] text-[var(--text-secondary)]">
+                    Option {opt.id} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={opt.labelTemplate}
+                    onChange={(e) =>
+                      setNewOptions((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? { ...item, labelTemplate: e.target.value }
+                            : item
+                        )
+                      )
+                    }
+                    placeholder={`Choice ${opt.id} template`}
+                    className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)]/50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                    Parameter Key:
+                  </span>
+                  <input
+                    type="text"
+                    value={newParamKey}
+                    onChange={(e) => setNewParamKey(e.target.value)}
+                    className="w-36 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--text-primary)]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setNewVariants((prev) => [
+                      ...prev,
+                      { paramValue: "30", answerOption: "A" },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add Variant
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {newVariants.map((variant, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-wrap items-center gap-3 text-xs"
+                  >
+                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      V{idx + 1}
+                    </span>
+                    <input
+                      type="text"
+                      value={variant.paramValue}
+                      onChange={(e) =>
+                        setNewVariants((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, paramValue: e.target.value }
+                              : item
+                          )
+                        )
+                      }
+                      placeholder="Parameter value"
+                      className="w-36 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--text-primary)]"
+                    />
+                    <select
+                      value={variant.answerOption}
+                      onChange={(e) =>
+                        setNewVariants((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? {
+                                  ...item,
+                                  answerOption: e.target.value as ChoiceId,
+                                }
+                              : item
+                          )
+                        )
+                      }
+                      className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--status-clean)]"
+                    >
+                      {CHOICE_IDS.map((c) => (
+                        <option key={c} value={c}>
+                          Answer: {c}
+                        </option>
+                      ))}
+                    </select>
+                    {newVariants.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewVariants((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        aria-label="Remove variant"
+                        className="text-[var(--text-muted)] hover:text-[var(--status-danger)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {createError && (
+              <div className="rounded border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+                {createError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowNewStage1(false)}
+                className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingStage1}
+                className="rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] disabled:opacity-50"
+              >
+                {creatingStage1 ? "Creating..." : "Create Stage 1 Question"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              [0, `All Questions (${questions.length})`],
+              [1, "Stage 1 · Canvas & Logic"],
+              [2, "Stage 2 · Live SQL"],
+              [3, "Stage 3 · JS Debug & Defense"],
+            ] as const
+          ).map(([stageVal, label]) => (
+            <button
+              key={stageVal}
+              type="button"
+              onClick={() => setStageFilter(stageVal)}
+              className={`rounded border px-3 py-1.5 text-xs font-medium ${
+                stageFilter === stageVal
+                  ? "border-[var(--accent-focus)]/50 bg-[var(--accent-focus)]/10 text-[var(--accent-focus)]"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center font-mono text-xs text-[var(--text-secondary)]">
+            Loading question bank...
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {visibleQuestions.map((question) => (
+              <QuestionEditorCard
+                key={question.id}
+                question={question}
+                batchId={batchId}
+                onUnauthorized={() => router.replace("/admin/login")}
+                onSaved={handleQuestionSaved}
+              />
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
