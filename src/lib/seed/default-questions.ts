@@ -506,17 +506,17 @@ export function getDefaultBatchQuestions(): SeedQuestionInput[] {
           {
             params: { CUTOFF_DATE: "2026-10-01", MIN_VISITS: 3 },
             referenceSqlTemplate:
-              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '2026-10-01' GROUP BY d.department HAVING COUNT(*) >= 3 ORDER BY total_revenue DESC, d.department ASC",
+              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '{{CUTOFF_DATE}}' GROUP BY d.department HAVING COUNT(*) >= {{MIN_VISITS}} ORDER BY total_revenue DESC, d.department ASC",
           },
           {
             params: { CUTOFF_DATE: "2026-10-15", MIN_VISITS: 3 },
             referenceSqlTemplate:
-              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '2026-10-15' GROUP BY d.department HAVING COUNT(*) >= 3 ORDER BY total_revenue DESC, d.department ASC",
+              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '{{CUTOFF_DATE}}' GROUP BY d.department HAVING COUNT(*) >= {{MIN_VISITS}} ORDER BY total_revenue DESC, d.department ASC",
           },
           {
             params: { CUTOFF_DATE: "2026-11-01", MIN_VISITS: 2 },
             referenceSqlTemplate:
-              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '2026-11-01' GROUP BY d.department HAVING COUNT(*) >= 2 ORDER BY total_revenue DESC, d.department ASC",
+              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '{{CUTOFF_DATE}}' GROUP BY d.department HAVING COUNT(*) >= {{MIN_VISITS}} ORDER BY total_revenue DESC, d.department ASC",
           },
         ],
       },
@@ -554,17 +554,17 @@ export function getDefaultBatchQuestions(): SeedQuestionInput[] {
           {
             params: { TARGET_SEVERITY: "severe", MIN_FEE: 220000 },
             referenceSqlTemplate:
-              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = 'severe' AND v.fee_idr >= 220000 ORDER BY v.fee_idr DESC, v.id ASC",
+              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = '{{TARGET_SEVERITY}}' AND v.fee_idr >= {{MIN_FEE}} ORDER BY v.fee_idr DESC, v.id ASC",
           },
           {
             params: { TARGET_SEVERITY: "moderate", MIN_FEE: 180000 },
             referenceSqlTemplate:
-              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = 'moderate' AND v.fee_idr >= 180000 ORDER BY v.fee_idr DESC, v.id ASC",
+              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = '{{TARGET_SEVERITY}}' AND v.fee_idr >= {{MIN_FEE}} ORDER BY v.fee_idr DESC, v.id ASC",
           },
           {
             params: { TARGET_SEVERITY: "severe", MIN_FEE: 250000 },
             referenceSqlTemplate:
-              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = 'severe' AND v.fee_idr >= 250000 ORDER BY v.fee_idr DESC, v.id ASC",
+              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = '{{TARGET_SEVERITY}}' AND v.fee_idr >= {{MIN_FEE}} ORDER BY v.fee_idr DESC, v.id ASC",
           },
         ],
       },

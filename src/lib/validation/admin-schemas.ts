@@ -5,6 +5,7 @@ import type {
   ChoiceId,
   QuestionConfig,
   Stage1QuestionConfig,
+  Stage3QuestionConfig,
 } from "@/lib/seed/default-questions";
 
 export const adminLoginSchema = z.object({
@@ -230,6 +231,15 @@ export function resolveBatchTransition(
   }
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_SQL_LABEL_RE = /^[a-zA-Z0-9_-]+$/;
+
+function isValidIsoDate(raw: string): boolean {
+  if (!ISO_DATE_RE.test(raw)) return false;
+  const parsed = new Date(`${raw}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(raw);
+}
+
 /**
  * Safely overrides existing seed parameter values on Stage 1-3 questions without mutating
  * SQL dataset schemas, reference SQL templates, or JS hidden test harnesses.
@@ -239,9 +249,15 @@ export function applySafeVariantParams(
   variantParams: ReadonlyArray<Record<string, string | number>>
 ): { ok: true; config: QuestionConfig } | { ok: false; error: string } {
   const cloned = structuredClone(config);
-  const count = Math.min(cloned.variantPool.length, variantParams.length);
 
-  for (let i = 0; i < count; i += 1) {
+  if (variantParams.length > cloned.variantPool.length) {
+    return {
+      ok: false,
+      error: `Received ${variantParams.length} variant parameter sets, but question only has ${cloned.variantPool.length} variants`,
+    };
+  }
+
+  for (let i = 0; i < variantParams.length; i += 1) {
     const existingVariant = cloned.variantPool[i];
     const override = variantParams[i];
     if (!existingVariant || !override) continue;
@@ -253,18 +269,82 @@ export function applySafeVariantParams(
           error: `Unknown seed parameter key "${key}" for variant ${i + 1}`,
         };
       }
-      const expectedType = typeof existingVariant.params[key];
+
+      if (
+        cloned.stage === 2 &&
+        "referenceSqlTemplate" in existingVariant &&
+        !existingVariant.referenceSqlTemplate.includes(`{{${key}}}`)
+      ) {
+        return {
+          ok: false,
+          error: `Seed parameter "${key}" is not parameterized in Stage 2 reference SQL`,
+        };
+      }
+
+      const existingValue = existingVariant.params[key];
+      const expectedType = typeof existingValue;
       if (typeof value !== expectedType) {
         return {
           ok: false,
           error: `Seed parameter "${key}" must be of type ${expectedType}`,
         };
       }
+
+      if (typeof value === "number") {
+        if (!Number.isFinite(value) || (cloned.stage === 2 && value < 0)) {
+          return {
+            ok: false,
+            error: `Seed parameter "${key}" must be a valid non-negative finite number`,
+          };
+        }
+      } else if (typeof value === "string") {
+        if (value.trim().length === 0) {
+          return {
+            ok: false,
+            error: `Seed parameter "${key}" cannot be empty`,
+          };
+        }
+        if (typeof existingValue === "string" && ISO_DATE_RE.test(existingValue)) {
+          if (!isValidIsoDate(value)) {
+            return {
+              ok: false,
+              error: `Seed parameter "${key}" must be a valid YYYY-MM-DD date`,
+            };
+          }
+        } else if (cloned.stage === 2 && !SAFE_SQL_LABEL_RE.test(value)) {
+          return {
+            ok: false,
+            error: `Seed parameter "${key}" may only contain letters, numbers, underscores, and hyphens`,
+          };
+        }
+      }
+
       existingVariant.params[key] = value;
     }
   }
 
   return { ok: true, config: cloned };
+}
+
+/**
+ * Proportionally rescales Stage 3 `debuggingPoints` and `defensePoints` when question `points` changes,
+ * keeping `debuggingPoints + defensePoints === newTotalPoints` (rounded to 2 decimals).
+ */
+export function rescaleStage3Points(
+  config: Stage3QuestionConfig,
+  newTotalPoints: number
+): Stage3QuestionConfig {
+  const cloned = structuredClone(config);
+  const roundedTotal = Number(newTotalPoints.toFixed(2));
+  const oldSum = cloned.debuggingPoints + cloned.defensePoints;
+  const debugRatio = oldSum > 0 ? cloned.debuggingPoints / oldSum : 0.8;
+
+  const debuggingPoints = Number((roundedTotal * debugRatio).toFixed(2));
+  const defensePoints = Number((roundedTotal - debuggingPoints).toFixed(2));
+
+  cloned.debuggingPoints = debuggingPoints;
+  cloned.defensePoints = defensePoints;
+  return cloned;
 }
 
 /**

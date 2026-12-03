@@ -9,10 +9,12 @@ import {
   participantActionSchema,
   questionCreateStage1Schema,
   questionUpdateSchema,
+  rescaleStage3Points,
   resolveBatchTransition,
 } from "@/lib/validation/admin-schemas";
 import { resetInMemoryRateLimits } from "@/lib/rate-limit";
 import { getDefaultBatchQuestions } from "@/lib/seed/default-questions";
+import { materializeQuestionForClient, materializeQuestionForServer } from "@/lib/trial/variants";
 
 const mockCookieGet = vi.fn();
 vi.mock("next/headers", () => ({
@@ -247,6 +249,105 @@ describe("admin API schemas and lifecycle guards", () => {
 
     const wrongTypeResult = applySafeVariantParams(originalConfig, [{ SEED_FEE: "not-a-number" }]);
     expect(wrongTypeResult.ok).toBe(false);
+  });
+
+  it("validates Stage 2 variantParams overrides, rejects length mismatches and SQL quotes, and syncs referenceSql", () => {
+    const defaults = getDefaultBatchQuestions();
+    const stage2Q1 = defaults.find((q) => q.stage === 2 && q.orderIndex === 1)!;
+    const stage2Q2 = defaults.find((q) => q.stage === 2 && q.orderIndex === 2)!;
+
+    // 1. Valid Stage 2 parameter overrides propagate identically to client prompt & server referenceSql
+    const updatedQ1 = applySafeVariantParams(stage2Q1.config, [
+      { CUTOFF_DATE: "2026-10-20", MIN_VISITS: 4 },
+      { CUTOFF_DATE: "2026-10-20", MIN_VISITS: 4 },
+      { CUTOFF_DATE: "2026-10-20", MIN_VISITS: 4 },
+    ]);
+    expect(updatedQ1.ok).toBe(true);
+    if (updatedQ1.ok && updatedQ1.config.stage === 2) {
+      const stored = {
+        id: 6,
+        stage: 2,
+        orderIndex: 1,
+        type: stage2Q1.type,
+        title: stage2Q1.title,
+        promptTemplate: stage2Q1.promptTemplate,
+        codeTemplate: stage2Q1.codeTemplate,
+        points: stage2Q1.points,
+        configJson: updatedQ1.config,
+      };
+      const client = materializeQuestionForClient(stored, 12345);
+      const server = materializeQuestionForServer(stored, 12345);
+      expect(client.prompt).toContain("2026-10-20");
+      expect(client.prompt).toContain("minimal 4");
+      expect(server.referenceSql).toContain("visit_date >= '2026-10-20'");
+      expect(server.referenceSql).toContain("HAVING COUNT(*) >= 4");
+    }
+
+    // 2. Rejects variantParams longer than variantPool (no silent truncation)
+    const tooManyVariants = applySafeVariantParams(stage2Q1.config, [
+      { MIN_VISITS: 2 },
+      { MIN_VISITS: 2 },
+      { MIN_VISITS: 2 },
+      { MIN_VISITS: 2 },
+    ]);
+    expect(tooManyVariants.ok).toBe(false);
+
+    // 3. Rejects SQL quotes / injection payloads & invalid calendar dates on Stage 2
+    expect(
+      applySafeVariantParams(stage2Q2.config, [
+        { TARGET_SEVERITY: "severe' OR '1'='1" },
+      ]).ok
+    ).toBe(false);
+    expect(
+      applySafeVariantParams(stage2Q1.config, [
+        { CUTOFF_DATE: "2026-10-01' OR 1=1--" },
+      ]).ok
+    ).toBe(false);
+    expect(
+      applySafeVariantParams(stage2Q1.config, [
+        { CUTOFF_DATE: "2026-02-31" },
+      ]).ok
+    ).toBe(false);
+    expect(
+      applySafeVariantParams(stage2Q2.config, [
+        { MIN_FEE: -100 },
+      ]).ok
+    ).toBe(false);
+
+    // 4. Rejects Stage 2 param keys that are not parameterized in referenceSqlTemplate
+    const unparameterizedStage2 = structuredClone(stage2Q1.config);
+    if (unparameterizedStage2.stage === 2) {
+      unparameterizedStage2.variantPool[0]!.referenceSqlTemplate =
+        "SELECT department, 1 AS total_visits, 0 AS total_revenue FROM doctors";
+      expect(
+        applySafeVariantParams(unparameterizedStage2, [{ CUTOFF_DATE: "2026-10-05" }]).ok
+      ).toBe(false);
+    }
+  });
+
+  it("proportionally rescales Stage 3 debuggingPoints and defensePoints when points change", () => {
+    const defaults = getDefaultBatchQuestions();
+    const stage3Question = defaults.find((q) => q.stage === 3)!;
+    if (stage3Question.config.stage !== 3) {
+      throw new Error("Expected Stage 3 config");
+    }
+
+    const scaledUp = rescaleStage3Points(stage3Question.config, 25);
+    expect(scaledUp.debuggingPoints).toBe(20);
+    expect(scaledUp.defensePoints).toBe(5);
+    expect(scaledUp.debuggingPoints + scaledUp.defensePoints).toBe(25);
+
+    const scaledOdd = rescaleStage3Points(stage3Question.config, 17.5);
+    expect(scaledOdd.debuggingPoints).toBe(14);
+    expect(scaledOdd.defensePoints).toBe(3.5);
+    expect(scaledOdd.debuggingPoints + scaledOdd.defensePoints).toBe(17.5);
+
+    const scaledFractional = rescaleStage3Points(stage3Question.config, 7);
+    expect(scaledFractional.debuggingPoints).toBe(5.6);
+    expect(scaledFractional.defensePoints).toBe(1.4);
+    expect(
+      Number((scaledFractional.debuggingPoints + scaledFractional.defensePoints).toFixed(2))
+    ).toBe(7);
   });
 
   it("returns 401 with no-store on all protected admin routes when unauthenticated", async () => {

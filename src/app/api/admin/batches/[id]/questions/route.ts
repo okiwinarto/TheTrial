@@ -15,6 +15,7 @@ import {
   buildStage1Config,
   questionCreateStage1Schema,
   questionUpdateSchema,
+  rescaleStage3Points,
 } from "@/lib/validation/admin-schemas";
 
 export const dynamic = "force-dynamic";
@@ -140,6 +141,14 @@ export async function PATCH(request: Request, context: RouteContext) {
         return jsonNoStore({ error: paramResult.error }, { status: 400 });
       }
       nextConfig = paramResult.config;
+    }
+
+    if (
+      existing.stage === 3 &&
+      nextConfig.stage === 3 &&
+      parsed.data.points !== undefined
+    ) {
+      nextConfig = rescaleStage3Points(nextConfig, parsed.data.points);
     }
 
     const updateValues: Partial<typeof questions.$inferInsert> = {
