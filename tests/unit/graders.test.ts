@@ -1,8 +1,14 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { getDefaultBatchQuestions } from "@/lib/seed/default-questions";
 import { materializeQuestionForServer } from "@/lib/trial/variants";
 import { gradeStage1Answer } from "@/lib/grading/stage1";
-import { validateReadOnlySql, gradeStage2Sql } from "@/lib/grading/stage2-sql";
+import {
+  validateReadOnlySql,
+  gradeStage2Sql,
+  resolveSqlWasmPath,
+} from "@/lib/grading/stage2-sql";
 import {
   gradeStage3Debugging,
   shutdownStage3WorkerPool,
@@ -303,6 +309,23 @@ describe("server-side graders and sandboxes", () => {
     } finally {
       vi.doUnmock("node:worker_threads");
       vi.resetModules();
+    }
+  });
+
+  it("resolves sql-wasm.wasm via sql.js package dirname when public/wasm is absent", () => {
+    const publicWasm = path.join(process.cwd(), "public", "wasm", "sql-wasm.wasm");
+    const realExistsSync = fs.existsSync.bind(fs);
+    const spy = vi.spyOn(fs, "existsSync").mockImplementation((p) => {
+      if (String(p) === publicWasm) return false;
+      return realExistsSync(p);
+    });
+
+    try {
+      const resolved = resolveSqlWasmPath();
+      expect(resolved).toMatch(/sql-wasm\.wasm$/);
+      expect(realExistsSync(resolved)).toBe(true);
+    } finally {
+      spy.mockRestore();
     }
   });
 });

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   ReplayRecorder,
+  buildSafeSyncBatches,
   reconstructReplayTimeline,
   splitReplayEventsIntoSafeChunks,
 } from "@/lib/client/replay-recorder";
@@ -89,5 +90,77 @@ describe("Code Replay delta recorder", () => {
         1500
       );
     }
+  });
+
+  it("supports non-destructive peekEvents and acknowledgeEvents across failed and concurrent syncs", () => {
+    const rec = new ReplayRecorder(1000, "SELECT 1");
+    rec.recordChange("SELECT 1,", 1100);
+    rec.recordChange("SELECT 1, 2", 1200);
+
+    // Peek does not drop events if sync fails
+    const firstPeek = rec.peekEvents();
+    expect(firstPeek).toHaveLength(2);
+    expect(rec.getPendingCount()).toBe(2);
+
+    // Simulate candidate typing while a sync is in flight
+    rec.recordChange("SELECT 1, 2 FROM visits", 1400);
+    expect(rec.getPendingCount()).toBe(3);
+
+    // Only the 2 events confirmed by the server are acknowledged
+    rec.acknowledgeEvents(firstPeek.length);
+    expect(rec.getPendingCount()).toBe(1);
+
+    const remaining = rec.peekEvents();
+    expect(remaining).toHaveLength(1);
+    expect(
+      reconstructReplayTimeline("SELECT 1", [...firstPeek, ...remaining], 1000)
+    ).toBe("SELECT 1, 2 FROM visits");
+  });
+
+  it("batches oversized replay chunks and integrity events under 64KB and schema caps", () => {
+    const bigEvents = Array.from({ length: 620 }, (_, idx) => ({
+      t: idx * 20,
+      pos: 0,
+      del: 0,
+      ins: "a".repeat(90),
+    }));
+    const manyIntegrity = Array.from({ length: 115 }, (_, idx) => ({
+      eventType: "copy_attempt" as const,
+      durationMs: 0,
+      metadata: { idx },
+    }));
+
+    const batches = buildSafeSyncBatches({
+      drafts: [{ questionId: 10, answerPayload: { sql: "SELECT * FROM visits;" } }],
+      integrityEvents: manyIntegrity,
+      replayStreams: [{ questionId: 10, startSeqIndex: 4, events: bigEvents }],
+    });
+
+    expect(batches.length).toBeGreaterThan(2);
+
+    const encoder = new TextEncoder();
+    const collectedReplayEvents: unknown[] = [];
+    const seenSeqs: number[] = [];
+    let collectedIntegrityCount = 0;
+
+    for (const batch of batches) {
+      expect(batch.drafts.length).toBeLessThanOrEqual(50);
+      expect(batch.integrityEvents.length).toBeLessThanOrEqual(50);
+      expect(batch.replayChunks.length).toBeLessThanOrEqual(20);
+      expect(encoder.encode(JSON.stringify(batch)).length).toBeLessThanOrEqual(
+        65_536
+      );
+
+      for (const chunk of batch.replayChunks) {
+        expect(chunk.events.length).toBeLessThanOrEqual(500);
+        seenSeqs.push(chunk.seqIndex);
+        collectedReplayEvents.push(...chunk.events);
+      }
+      collectedIntegrityCount += batch.integrityEvents.length;
+    }
+
+    expect(collectedIntegrityCount).toBe(115);
+    expect(collectedReplayEvents).toEqual(bigEvents);
+    expect(seenSeqs).toEqual(seenSeqs.map((_, i) => 4 + i));
   });
 });

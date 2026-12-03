@@ -32,6 +32,7 @@ function formatDuration(startedAt: string | null, submittedAt: string | null): s
 export default function SubmittedPage() {
   const router = useRouter();
   const [data, setData] = useState<SubmittedStatusResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -40,29 +41,50 @@ export default function SubmittedPage() {
     }
 
     let cancelled = false;
+    let redirected = false;
     const load = async () => {
       try {
         const res = await fetch("/api/arena/status", { cache: "no-store" });
         if (cancelled) return;
+        if (res.status === 401) {
+          redirected = true;
+          router.replace("/join");
+          return;
+        }
         if (!res.ok) {
-          setLoading(false);
+          setLoadError("Unable to verify examination submission receipt.");
           return;
         }
         const json = (await res.json()) as SubmittedStatusResponse;
         if (cancelled) return;
 
-        if (json.participant.status === "in_progress") {
+        if (json.frozen || json.participant.status === "frozen") {
+          redirected = true;
           router.replace("/arena");
           return;
         }
-        if (json.participant.status === "lobby" && json.batchStatus !== "ended") {
+        if (json.participant.status === "in_progress") {
+          redirected = true;
+          router.replace("/arena");
+          return;
+        }
+        if (
+          (json.participant.status === "lobby" ||
+            json.participant.status === "not_joined") &&
+          json.batchStatus !== "ended"
+        ) {
+          redirected = true;
           router.replace("/lobby");
           return;
         }
 
         setData(json);
+      } catch {
+        if (!cancelled) {
+          setLoadError("Network error while verifying submission receipt.");
+        }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && !redirected) setLoading(false);
       }
     };
 
@@ -78,6 +100,27 @@ export default function SubmittedPage() {
         <div className="flex items-center gap-3 font-mono text-sm text-[var(--text-secondary)]">
           <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-focus)]" />
           <span>Confirming Submission Receipt...</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
+          <h1 className="text-base font-semibold text-[var(--status-danger)]">
+            Verification Unavailable
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)]">{loadError}</p>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/join"
+              className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2 text-xs font-medium text-[var(--text-primary)]"
+            >
+              Return to Entry
+            </Link>
+          </div>
         </div>
       </main>
     );

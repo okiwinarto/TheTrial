@@ -23,7 +23,7 @@ type NormalizedCell = string | number | null;
 
 let sqlJsPromise: Promise<SqlJsStatic> | null = null;
 
-function resolveSqlWasmPath(): string {
+export function resolveSqlWasmPath(): string {
   const publicWasm = path.join(process.cwd(), "public", "wasm", "sql-wasm.wasm");
   if (fs.existsSync(publicWasm)) {
     return publicWasm;
@@ -31,7 +31,7 @@ function resolveSqlWasmPath(): string {
 
   try {
     const req = createRequire(import.meta.url);
-    const resolved = req.resolve("sql.js/dist/sql-wasm.wasm");
+    const resolved = path.join(path.dirname(req.resolve("sql.js")), "sql-wasm.wasm");
     if (fs.existsSync(resolved)) {
       return resolved;
     }

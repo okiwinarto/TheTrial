@@ -21,7 +21,7 @@ import {
 } from "@/lib/client/anticheat";
 import {
   ReplayRecorder,
-  splitReplayEventsIntoSafeChunks,
+  buildSafeSyncBatches,
 } from "@/lib/client/replay-recorder";
 import { preloadSqlWasm } from "@/lib/client/sql-browser";
 import type { ChoiceId } from "@/lib/seed/default-questions";
@@ -157,12 +157,23 @@ export default function ArenaPage() {
   const stage3CodeLockedRef = useRef(stage3CodeLocked);
   const stage3DefenseRef = useRef(stage3Defense);
   const dirtyQuestionsRef = useRef<Set<number>>(new Set());
+  const draftVersionRef = useRef<Map<number, number>>(new Map());
   const replayRecordersRef = useRef<Map<number, ReplayRecorder>>(new Map());
   const replaySeqRef = useRef<Map<number, number>>(new Map());
   const antiCheatRef = useRef<AntiCheatMonitor | null>(null);
   const syncInFlightRef = useRef<boolean>(false);
+  const syncPromiseRef = useRef<Promise<void> | null>(null);
+  const syncQueuedRef = useRef<{ forceAllDrafts: boolean } | null>(null);
   const finalSubmitTriggeredRef = useRef<boolean>(false);
   const frozenRef = useRef<boolean>(false);
+
+  const markQuestionDirty = useCallback((questionId: number) => {
+    dirtyQuestionsRef.current.add(questionId);
+    draftVersionRef.current.set(
+      questionId,
+      (draftVersionRef.current.get(questionId) ?? 0) + 1
+    );
+  }, []);
 
   useEffect(() => {
     stage1Ref.current = stage1Answers;
@@ -235,6 +246,7 @@ export default function ArenaPage() {
       setQuestions(payload.questions);
       questionsRef.current = payload.questions;
       dirtyQuestionsRef.current.clear();
+      draftVersionRef.current.clear();
 
       if (payload.endsAt) {
         endsAtMsRef.current = Date.parse(payload.endsAt);
@@ -323,129 +335,170 @@ export default function ArenaPage() {
     antiCheatRef.current?.detach();
   }, []);
 
-  const syncNow = useCallback(
-    async (forceAllDrafts = false) => {
-      if (frozenRef.current || finalSubmitTriggeredRef.current) return;
-      if (syncInFlightRef.current) return;
-      syncInFlightRef.current = true;
-      setSyncStatus("syncing");
-
-      try {
-        const drafts = buildAnswersForStage(
-          currentStageRef.current,
-          !forceAllDrafts
+  const runSyncPass = useCallback(
+    async (options: {
+      forceAllDrafts: boolean;
+      includeDrafts: boolean;
+      allowEmptyHeartbeat: boolean;
+    }): Promise<"ok" | "unauthorized" | "frozen" | "error"> => {
+      const drafts = options.includeDrafts
+        ? buildAnswersForStage(currentStageRef.current, !options.forceAllDrafts)
+        : [];
+      const sentDraftVersions = new Map<number, number>();
+      for (const d of drafts) {
+        sentDraftVersions.set(
+          d.questionId,
+          draftVersionRef.current.get(d.questionId) ?? 0
         );
-        const sentDraftIds = new Set(drafts.map((d) => d.questionId));
-        const integrityEvents = antiCheatRef.current?.flushQueuedEvents() ?? [];
+      }
 
-        // Collect pending replay chunks across Stage 2/3 recorders
-        const replayPayloads: Array<{
-          questionId: number;
-          seqIndex: number;
-          events: unknown[];
-        }> = [];
-        for (const [questionId, recorder] of replayRecordersRef.current.entries()) {
-          const events = recorder.flushEvents();
-          if (events.length === 0) continue;
-          const safeBatches = splitReplayEventsIntoSafeChunks(events, {
-            maxEventsPerChunk: 250,
-            maxChunkBytes: 24_000,
-          });
-          let seq = replaySeqRef.current.get(questionId) ?? 0;
-          for (const batch of safeBatches) {
-            replayPayloads.push({
-              questionId,
-              seqIndex: seq,
-              events: batch,
-            });
-            seq++;
-          }
-          replaySeqRef.current.set(questionId, seq);
-          saveReplaySeqIndex(participantIdRef.current, questionId, seq);
+      const integrityEvents = antiCheatRef.current?.peekQueuedEvents() ?? [];
+      const replayStreams: Array<{
+        questionId: number;
+        startSeqIndex: number;
+        events: ReturnType<ReplayRecorder["peekEvents"]>;
+      }> = [];
+      for (const [questionId, recorder] of replayRecordersRef.current.entries()) {
+        const events = recorder.peekEvents();
+        if (events.length === 0) continue;
+        replayStreams.push({
+          questionId,
+          startSeqIndex: replaySeqRef.current.get(questionId) ?? 0,
+          events,
+        });
+      }
+
+      const batches = buildSafeSyncBatches({
+        drafts,
+        integrityEvents,
+        replayStreams,
+        maxPayloadBytes: MAX_SAFE_SYNC_BYTES,
+      });
+
+      if (batches.length === 0) {
+        if (!options.allowEmptyHeartbeat) {
+          return "ok";
+        }
+        batches.push({ drafts: [], replayChunks: [], integrityEvents: [] });
+      }
+
+      for (const batch of batches) {
+        const res = await fetch("/api/arena/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(batch),
+        });
+
+        if (res.status === 401) {
+          router.replace("/join");
+          return "unauthorized";
         }
 
-        const encoder = new TextEncoder();
-        let pendingDrafts = drafts;
-        let pendingIntegrity = integrityEvents;
-        let chunkIdx = 0;
+        const data = (await res.json().catch(() => ({}))) as {
+          frozen?: boolean;
+          endsAt?: string | null;
+          error?: string;
+        };
 
-        do {
-          const batchChunks: typeof replayPayloads = [];
-          while (chunkIdx < replayPayloads.length) {
-            const candidate = [...batchChunks, replayPayloads[chunkIdx]!];
-            const candidateBody = JSON.stringify({
-              drafts: pendingDrafts,
-              replayChunks: candidate,
-              integrityEvents: pendingIntegrity,
-            });
-            if (
-              batchChunks.length > 0 &&
-              encoder.encode(candidateBody).length > MAX_SAFE_SYNC_BYTES
-            ) {
-              break;
-            }
-            batchChunks.push(replayPayloads[chunkIdx]!);
-            chunkIdx++;
-            if (encoder.encode(candidateBody).length > MAX_SAFE_SYNC_BYTES * 0.75) {
-              break;
-            }
+        if (data.frozen) {
+          lockFrozenScreen(data.error);
+          return "frozen";
+        }
+
+        if (!res.ok) {
+          setSyncStatus("error");
+          return "error";
+        }
+
+        if (data.endsAt) {
+          endsAtMsRef.current = Date.parse(data.endsAt);
+        }
+
+        // Acknowledge only the drafts, integrity events, and replay chunks confirmed by this HTTP 200
+        for (const draft of batch.drafts) {
+          const currentVer = draftVersionRef.current.get(draft.questionId) ?? 0;
+          if (currentVer === sentDraftVersions.get(draft.questionId)) {
+            dirtyQuestionsRef.current.delete(draft.questionId);
           }
-
-          const res = await fetch("/api/arena/sync", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              drafts: pendingDrafts,
-              replayChunks: batchChunks,
-              integrityEvents: pendingIntegrity,
-            }),
-          });
-
-          if (res.status === 401) {
-            router.replace("/join");
-            return;
-          }
-
-          const data = (await res.json().catch(() => ({}))) as {
-            frozen?: boolean;
-            endsAt?: string | null;
-            error?: string;
-          };
-
-          if (data.frozen) {
-            lockFrozenScreen(data.error);
-            return;
-          }
-
-          if (!res.ok) {
-            setSyncStatus("error");
-            return;
-          }
-
-          if (data.endsAt) {
-            endsAtMsRef.current = Date.parse(data.endsAt);
-          }
-
-          for (const qid of sentDraftIds) {
-            dirtyQuestionsRef.current.delete(qid);
-          }
-          pendingDrafts = [];
-          pendingIntegrity = [];
-        } while (chunkIdx < replayPayloads.length);
-
-        setSyncStatus("idle");
-      } catch {
-        setSyncStatus("error");
-      } finally {
-        syncInFlightRef.current = false;
+        }
+        if (batch.integrityEvents.length > 0) {
+          antiCheatRef.current?.acknowledgeQueuedEvents(
+            batch.integrityEvents.length
+          );
+        }
+        for (const chunk of batch.replayChunks) {
+          replayRecordersRef.current
+            .get(chunk.questionId)
+            ?.acknowledgeEvents(chunk.events.length);
+          const nextSeq = chunk.seqIndex + 1;
+          replaySeqRef.current.set(chunk.questionId, nextSeq);
+          saveReplaySeqIndex(participantIdRef.current, chunk.questionId, nextSeq);
+        }
       }
+
+      setSyncStatus("idle");
+      return "ok";
     },
     [buildAnswersForStage, lockFrozenScreen, router]
   );
 
+  const syncNow = useCallback(
+    async (forceAllDrafts = false) => {
+      if (frozenRef.current || finalSubmitTriggeredRef.current) return;
+      if (syncInFlightRef.current) {
+        syncQueuedRef.current = {
+          forceAllDrafts:
+            (syncQueuedRef.current?.forceAllDrafts ?? false) || forceAllDrafts,
+        };
+        if (syncPromiseRef.current) {
+          await syncPromiseRef.current;
+        }
+        return;
+      }
+
+      const execute = async () => {
+        syncInFlightRef.current = true;
+        setSyncStatus("syncing");
+        try {
+          let nextForce = forceAllDrafts;
+          while (true) {
+            const outcome = await runSyncPass({
+              forceAllDrafts: nextForce,
+              includeDrafts: true,
+              allowEmptyHeartbeat: true,
+            });
+            if (outcome !== "ok") {
+              syncQueuedRef.current = null;
+              break;
+            }
+            const queued = syncQueuedRef.current;
+            syncQueuedRef.current = null;
+            if (!queued || frozenRef.current || finalSubmitTriggeredRef.current) {
+              break;
+            }
+            nextForce = queued.forceAllDrafts;
+          }
+        } catch {
+          syncQueuedRef.current = null;
+          setSyncStatus("error");
+        } finally {
+          syncInFlightRef.current = false;
+          syncPromiseRef.current = null;
+        }
+      };
+
+      const promise = execute();
+      syncPromiseRef.current = promise;
+      await promise;
+    },
+    [runSyncPass]
+  );
+
   const finalizeExamination = useCallback(
-    async (isAuto: boolean) => {
-      if (finalSubmitTriggeredRef.current || frozenRef.current) return;
+    async (isAuto: boolean): Promise<{ ok: boolean; error?: string }> => {
+      if (finalSubmitTriggeredRef.current || frozenRef.current) {
+        return { ok: true };
+      }
       finalSubmitTriggeredRef.current = true;
       setIsSubmitting(true);
       if (isAuto) {
@@ -453,34 +506,43 @@ export default function ArenaPage() {
       }
 
       try {
-        // Flush any final replay deltas & integrity events before final submit
-        syncInFlightRef.current = false;
-        const finalIntegrity = antiCheatRef.current?.flushQueuedEvents() ?? [];
-        const finalReplays: Array<{
-          questionId: number;
-          seqIndex: number;
-          events: unknown[];
-        }> = [];
-        for (const [qid, rec] of replayRecordersRef.current.entries()) {
-          const evs = rec.flushEvents();
-          if (evs.length > 0) {
-            const seq = replaySeqRef.current.get(qid) ?? 0;
-            finalReplays.push({ questionId: qid, seqIndex: seq, events: evs });
-            replaySeqRef.current.set(qid, seq + 1);
-            saveReplaySeqIndex(participantIdRef.current, qid, seq + 1);
+        // Wait for any in-flight sync so acknowledgements never race
+        if (syncPromiseRef.current) {
+          await syncPromiseRef.current.catch(() => undefined);
+        }
+        syncQueuedRef.current = null;
+
+        // Finalize any open away-durations and flush chunked replay/integrity batches
+        antiCheatRef.current?.finalizeOngoingDurations();
+        let syncResult: "ok" | "unauthorized" | "frozen" | "error" = "ok";
+        try {
+          syncResult = await runSyncPass({
+            forceAllDrafts: false,
+            includeDrafts: false,
+            allowEmptyHeartbeat: false,
+          });
+        } catch {
+          setSyncStatus("error");
+          syncResult = "error";
+        }
+
+        if (syncResult === "error") {
+          // One quick retry before final submit so transient blips don't drop final telemetry
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          try {
+            syncResult = await runSyncPass({
+              forceAllDrafts: false,
+              includeDrafts: false,
+              allowEmptyHeartbeat: false,
+            });
+          } catch {
+            setSyncStatus("error");
+            syncResult = "error";
           }
         }
 
-        if (finalIntegrity.length > 0 || finalReplays.length > 0) {
-          await fetch("/api/arena/sync", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              drafts: [],
-              replayChunks: finalReplays.slice(0, 10),
-              integrityEvents: finalIntegrity.slice(0, 50),
-            }),
-          }).catch(() => undefined);
+        if (syncResult === "unauthorized" || syncResult === "frozen") {
+          return { ok: true };
         }
 
         const answers = buildAnswersForStage(currentStageRef.current, false);
@@ -492,7 +554,7 @@ export default function ArenaPage() {
 
         if (res.status === 401) {
           router.replace("/join");
-          return;
+          return { ok: true };
         }
 
         const data = (await res.json().catch(() => ({}))) as {
@@ -503,28 +565,31 @@ export default function ArenaPage() {
 
         if (data.frozen) {
           lockFrozenScreen(data.error);
-          return;
+          return { ok: true };
         }
 
         if (res.ok && data.ok) {
           antiCheatRef.current?.detach();
           router.replace("/submitted");
-          return;
+          return { ok: true };
         }
 
+        const errorMsg =
+          data.error || "Unable to submit exam. Please click Submit again.";
         finalSubmitTriggeredRef.current = false;
         setAutoSubmitting(false);
         setNotice({
           eventType: "window_blur",
           severity: "medium",
-          message: data.error || "Unable to submit exam. Please click Submit again.",
+          message: errorMsg,
           atMs: Date.now(),
         });
+        return { ok: false, error: errorMsg };
       } finally {
         setIsSubmitting(false);
       }
     },
-    [buildAnswersForStage, lockFrozenScreen, router]
+    [buildAnswersForStage, lockFrozenScreen, router, runSyncPass]
   );
 
   // Initial session + stage load
@@ -574,6 +639,25 @@ export default function ArenaPage() {
           return;
         }
 
+        if (statusData.batchStatus === "ended") {
+          participantIdRef.current = statusData.participant.id;
+          currentStageRef.current =
+            statusData.participant.currentStage === 2
+              ? 2
+              : statusData.participant.currentStage === 3
+                ? 3
+                : 1;
+          setLoading(false);
+          const outcome = await finalizeExamination(true);
+          if (!outcome.ok && !cancelled && !frozenRef.current) {
+            setLoadError(
+              outcome.error ||
+                "This examination batch has ended and the submission window has closed."
+            );
+          }
+          return;
+        }
+
         const stageRes = await fetch("/api/arena/stage", { cache: "no-store" });
         if (cancelled) return;
 
@@ -618,7 +702,7 @@ export default function ArenaPage() {
     return () => {
       cancelled = true;
     };
-  }, [hydrateStagePayload, lockFrozenScreen, router]);
+  }, [finalizeExamination, hydrateStagePayload, lockFrozenScreen, router]);
 
   // Mount AntiCheatMonitor once loaded and not frozen
   useEffect(() => {
@@ -970,7 +1054,7 @@ export default function ArenaPage() {
             questions={questions as ClientStage1QuestionPayload[]}
             answers={stage1Answers}
             onSelectAnswer={(questionId, choice) => {
-              dirtyQuestionsRef.current.add(questionId);
+              markQuestionDirty(questionId);
               setStage1Answers((prev) => ({ ...prev, [questionId]: choice }));
             }}
             onCanaryTriggered={() => {
@@ -988,7 +1072,7 @@ export default function ArenaPage() {
             questions={questions as ClientStage2QuestionPayload[]}
             sqlByQuestion={stage2Sql}
             onChangeSql={(questionId, prevSql, nextSql) => {
-              dirtyQuestionsRef.current.add(questionId);
+              markQuestionDirty(questionId);
               setStage2Sql((prev) => ({ ...prev, [questionId]: nextSql }));
               const nowMs = Date.now();
               replayRecordersRef.current.get(questionId)?.recordChange(nextSql, nowMs);
@@ -1012,7 +1096,7 @@ export default function ArenaPage() {
             defenseByQuestion={stage3Defense}
             defenseLockedByQuestion={stage3DefenseLocked}
             onChangeCode={(questionId, prevCode, nextCode) => {
-              dirtyQuestionsRef.current.add(questionId);
+              markQuestionDirty(questionId);
               setStage3Code((prev) => ({ ...prev, [questionId]: nextCode }));
               const nowMs = Date.now();
               replayRecordersRef.current.get(questionId)?.recordChange(nextCode, nowMs);
@@ -1024,7 +1108,7 @@ export default function ArenaPage() {
               );
             }}
             onLockCode={async (questionId) => {
-              dirtyQuestionsRef.current.add(questionId);
+              markQuestionDirty(questionId);
               stage3CodeLockedRef.current = {
                 ...stage3CodeLockedRef.current,
                 [questionId]: true,
@@ -1033,15 +1117,17 @@ export default function ArenaPage() {
               await syncNow(false);
             }}
             onSelectDefense={(questionId, choice) => {
-              dirtyQuestionsRef.current.add(questionId);
+              markQuestionDirty(questionId);
               setStage3Defense((prev) => ({ ...prev, [questionId]: choice }));
             }}
             onCompleteDefense={async (questionId) => {
-              dirtyQuestionsRef.current.add(questionId);
+              markQuestionDirty(questionId);
               setStage3DefenseLocked((prev) => ({ ...prev, [questionId]: true }));
               await syncNow(false);
             }}
-            onSubmitExam={() => finalizeExamination(false)}
+            onSubmitExam={async () => {
+              await finalizeExamination(false);
+            }}
             isSubmitting={isSubmitting}
           />
         )}

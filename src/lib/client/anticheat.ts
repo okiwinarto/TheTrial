@@ -175,23 +175,63 @@ export class AntiCheatMonitor {
   }
 
   /**
-   * Finalizes any open away-durations (e.g. before auto-submit) and drains queued events.
+   * Returns a non-destructive snapshot of queued completed events without
+   * cutting off ongoing away-durations or triggering flush timers.
    */
-  flushQueuedEvents(nowMs = Date.now()): QueuedIntegrityEvent[] {
+  peekQueuedEvents(): QueuedIntegrityEvent[] {
+    return this.queue.slice();
+  }
+
+  /**
+   * Removes `count` confirmed events from the front of the queue after a successful sync.
+   */
+  acknowledgeQueuedEvents(count: number): void {
+    const safeCount = Math.max(0, Math.min(this.queue.length, Math.floor(count)));
+    if (safeCount > 0) {
+      this.queue.splice(0, safeCount);
+    }
+  }
+
+  /**
+   * Finalizes any open away-durations directly into the queue (for final submission)
+   * without scheduling a redundant high-severity flush timer.
+   */
+  finalizeOngoingDurations(nowMs = Date.now()): void {
     if (this.hiddenSinceMs !== null) {
-      const durationMs = Math.max(0, nowMs - this.hiddenSinceMs);
+      const durationMs = Math.max(0, Math.round(nowMs - this.hiddenSinceMs));
       this.hiddenSinceMs = null;
-      this.enqueue("tab_switch", durationMs, { finalizedOnFlush: true });
+      this.queue.push({
+        eventType: "tab_switch",
+        durationMs,
+        metadata: { finalizedOnFlush: true },
+      });
     }
     if (this.blurredSinceMs !== null) {
-      const durationMs = Math.max(0, nowMs - this.blurredSinceMs);
+      const durationMs = Math.max(0, Math.round(nowMs - this.blurredSinceMs));
       this.blurredSinceMs = null;
-      this.enqueue("window_blur", durationMs, { finalizedOnFlush: true });
+      this.queue.push({
+        eventType: "window_blur",
+        durationMs,
+        metadata: { finalizedOnFlush: true },
+      });
     }
     if (this.fullscreenExitedSinceMs !== null) {
-      const durationMs = Math.max(0, nowMs - this.fullscreenExitedSinceMs);
+      const durationMs = Math.max(0, Math.round(nowMs - this.fullscreenExitedSinceMs));
       this.fullscreenExitedSinceMs = null;
-      this.enqueue("fullscreen_exit", durationMs, { finalizedOnFlush: true });
+      this.queue.push({
+        eventType: "fullscreen_exit",
+        durationMs,
+        metadata: { finalizedOnFlush: true },
+      });
+    }
+  }
+
+  /**
+   * Drains queued events. Leaves ongoing away-durations intact unless `finalizeOngoing` is true.
+   */
+  flushQueuedEvents(nowMs = Date.now(), finalizeOngoing = false): QueuedIntegrityEvent[] {
+    if (finalizeOngoing) {
+      this.finalizeOngoingDurations(nowMs);
     }
 
     if (this.queue.length === 0) return [];
@@ -363,13 +403,18 @@ export class AntiCheatMonitor {
 
   private handleCopy = (e: ClipboardEvent): void => {
     const selectionText = window.getSelection()?.toString() ?? "";
-    const targetEl = e.target as HTMLElement | null;
-    const isCanaryTarget = Boolean(
-      targetEl?.closest?.('[data-canary-trap="true"]')
-    );
+    const rawTarget = e.target as Node | null;
+    const targetEl =
+      rawTarget && "closest" in rawTarget
+        ? (rawTarget as Element)
+        : rawTarget?.parentElement ?? null;
+    const isCanaryTarget =
+      Boolean(targetEl?.closest?.('[data-canary-trap="true"]')) ||
+      selectionText.includes("CANARY_TOKEN_TRAP_");
 
     if (isCanaryTarget) {
       e.preventDefault();
+      e.stopPropagation();
       this.reportCanaryTriggered({ via: "copy_event", length: selectionText.length });
       return;
     }

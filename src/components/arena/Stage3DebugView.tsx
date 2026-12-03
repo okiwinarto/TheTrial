@@ -82,6 +82,12 @@ export function Stage3DebugView({
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const activeWorkerRef = useRef<Worker | null>(null);
   const activeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const defenseExpiresAtMsRef = useRef<number | null>(null);
+  const onCompleteDefenseRef = useRef(onCompleteDefense);
+
+  useEffect(() => {
+    onCompleteDefenseRef.current = onCompleteDefense;
+  }, [onCompleteDefense]);
 
   const safeIndex = Math.min(activeIndex, Math.max(0, questions.length - 1));
   const question = questions[safeIndex];
@@ -93,25 +99,41 @@ export function Stage3DebugView({
     };
   }, []);
 
-  // 45-second countdown for Rapid Code Defense modal
+  // 45-second countdown for Rapid Code Defense modal (timestamp-based, pure state updates)
   useEffect(() => {
-    if (defenseModalQuestionId === null) return;
+    if (defenseModalQuestionId === null) {
+      defenseExpiresAtMsRef.current = null;
+      return;
+    }
 
-    const interval = setInterval(() => {
-      setDefenseSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          const qid = defenseModalQuestionId;
-          setDefenseModalQuestionId(null);
-          void onCompleteDefense(qid);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    const qid = defenseModalQuestionId;
+    if (defenseExpiresAtMsRef.current === null) {
+      defenseExpiresAtMsRef.current = Date.now() + DEFENSE_DURATION_SEC * 1000;
+    }
 
-    return () => clearInterval(interval);
-  }, [defenseModalQuestionId, onCompleteDefense]);
+    let cancelled = false;
+    const tick = () => {
+      if (cancelled || defenseExpiresAtMsRef.current === null) return;
+      const remaining = Math.max(
+        0,
+        Math.ceil((defenseExpiresAtMsRef.current - Date.now()) / 1000)
+      );
+      setDefenseSecondsLeft(remaining);
+      if (remaining === 0) {
+        cancelled = true;
+        clearInterval(interval);
+        defenseExpiresAtMsRef.current = null;
+        setDefenseModalQuestionId(null);
+        void onCompleteDefenseRef.current(qid);
+      }
+    };
+
+    const interval = setInterval(tick, 250);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [defenseModalQuestionId]);
 
   if (!question) {
     return (
@@ -227,6 +249,7 @@ export function Stage3DebugView({
   const handleTriggerDefense = async () => {
     await onLockCode(question.id);
     if (!isDefenseLocked) {
+      defenseExpiresAtMsRef.current = Date.now() + DEFENSE_DURATION_SEC * 1000;
       setDefenseSecondsLeft(DEFENSE_DURATION_SEC);
       setDefenseModalQuestionId(question.id);
     }
@@ -581,6 +604,7 @@ export function Stage3DebugView({
                 type="button"
                 onClick={async () => {
                   const qid = defenseModalQuestion.id;
+                  defenseExpiresAtMsRef.current = null;
                   setDefenseModalQuestionId(null);
                   await onCompleteDefense(qid);
                 }}

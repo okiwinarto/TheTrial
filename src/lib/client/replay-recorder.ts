@@ -68,6 +68,22 @@ export class ReplayRecorder {
     });
   }
 
+  peekEvents(limit?: number): ReplayDeltaEvent[] {
+    if (this.buffer.length === 0) return [];
+    if (limit === undefined) {
+      return this.buffer.slice();
+    }
+    const safeLimit = Math.max(0, Math.floor(limit));
+    return this.buffer.slice(0, safeLimit);
+  }
+
+  acknowledgeEvents(count: number): void {
+    const safeCount = Math.max(0, Math.min(this.buffer.length, Math.floor(count)));
+    if (safeCount > 0) {
+      this.buffer.splice(0, safeCount);
+    }
+  }
+
   flushEvents(): ReplayDeltaEvent[] {
     if (this.buffer.length === 0) return [];
     const flushed = this.buffer;
@@ -146,4 +162,139 @@ export function splitReplayEventsIntoSafeChunks(
   }
 
   return chunks;
+}
+
+export interface ReplayStreamInput {
+  questionId: number;
+  startSeqIndex: number;
+  events: readonly ReplayDeltaEvent[];
+}
+
+export interface SafeReplayChunkPayload {
+  questionId: number;
+  seqIndex: number;
+  events: ReplayDeltaEvent[];
+}
+
+export interface SafeSyncBatch<TDraft = unknown, TIntegrity = unknown> {
+  drafts: TDraft[];
+  replayChunks: SafeReplayChunkPayload[];
+  integrityEvents: TIntegrity[];
+}
+
+const DEFAULT_MAX_SYNC_PAYLOAD_BYTES = 48_000;
+const DEFAULT_MAX_DRAFTS_PER_REQUEST = 50;
+const DEFAULT_MAX_REPLAY_CHUNKS_PER_REQUEST = 20;
+const DEFAULT_MAX_INTEGRITY_PER_REQUEST = 50;
+
+/**
+ * Packs drafts, integrity events, and replay event streams into sequential
+ * `/api/arena/sync` payloads that each respect schema caps and the 64KB byte ceiling.
+ */
+export function buildSafeSyncBatches<TDraft = unknown, TIntegrity = unknown>(params: {
+  drafts: readonly TDraft[];
+  integrityEvents: readonly TIntegrity[];
+  replayStreams: readonly ReplayStreamInput[];
+  maxPayloadBytes?: number;
+  maxDraftsPerRequest?: number;
+  maxReplayChunksPerRequest?: number;
+  maxIntegrityPerRequest?: number;
+  maxEventsPerChunk?: number;
+  maxChunkBytes?: number;
+}): SafeSyncBatch<TDraft, TIntegrity>[] {
+  const maxBytes = Math.max(1024, params.maxPayloadBytes ?? DEFAULT_MAX_SYNC_PAYLOAD_BYTES);
+  const maxDrafts = Math.max(1, params.maxDraftsPerRequest ?? DEFAULT_MAX_DRAFTS_PER_REQUEST);
+  const maxChunks = Math.max(
+    1,
+    params.maxReplayChunksPerRequest ?? DEFAULT_MAX_REPLAY_CHUNKS_PER_REQUEST
+  );
+  const maxIntegrity = Math.max(
+    1,
+    params.maxIntegrityPerRequest ?? DEFAULT_MAX_INTEGRITY_PER_REQUEST
+  );
+
+  const allReplayChunks: SafeReplayChunkPayload[] = [];
+  for (const stream of params.replayStreams) {
+    if (stream.events.length === 0) continue;
+    const safeChunks = splitReplayEventsIntoSafeChunks(stream.events, {
+      maxEventsPerChunk: params.maxEventsPerChunk ?? DEFAULT_MAX_EVENTS_PER_CHUNK,
+      maxChunkBytes: params.maxChunkBytes ?? DEFAULT_MAX_CHUNK_BYTES,
+    });
+    for (let i = 0; i < safeChunks.length; i++) {
+      allReplayChunks.push({
+        questionId: stream.questionId,
+        seqIndex: stream.startSeqIndex + i,
+        events: safeChunks[i]!,
+      });
+    }
+  }
+
+  const encoder = new TextEncoder();
+  const batches: SafeSyncBatch<TDraft, TIntegrity>[] = [];
+  let current: SafeSyncBatch<TDraft, TIntegrity> = {
+    drafts: [],
+    replayChunks: [],
+    integrityEvents: [],
+  };
+
+  const hasItems = (b: SafeSyncBatch<TDraft, TIntegrity>) =>
+    b.drafts.length > 0 || b.replayChunks.length > 0 || b.integrityEvents.length > 0;
+
+  const fits = (b: SafeSyncBatch<TDraft, TIntegrity>) =>
+    encoder.encode(JSON.stringify(b)).length <= maxBytes;
+
+  const pushBatch = () => {
+    if (hasItems(current)) {
+      batches.push(current);
+      current = { drafts: [], replayChunks: [], integrityEvents: [] };
+    }
+  };
+
+  for (const draft of params.drafts) {
+    const candidate: SafeSyncBatch<TDraft, TIntegrity> = {
+      drafts: [...current.drafts, draft],
+      replayChunks: current.replayChunks,
+      integrityEvents: current.integrityEvents,
+    };
+    if (
+      hasItems(current) &&
+      (candidate.drafts.length > maxDrafts || !fits(candidate))
+    ) {
+      pushBatch();
+    }
+    current.drafts.push(draft);
+  }
+
+  for (const ev of params.integrityEvents) {
+    const candidate: SafeSyncBatch<TDraft, TIntegrity> = {
+      drafts: current.drafts,
+      replayChunks: current.replayChunks,
+      integrityEvents: [...current.integrityEvents, ev],
+    };
+    if (
+      hasItems(current) &&
+      (candidate.integrityEvents.length > maxIntegrity || !fits(candidate))
+    ) {
+      pushBatch();
+    }
+    current.integrityEvents.push(ev);
+  }
+
+  for (const chunk of allReplayChunks) {
+    const candidate: SafeSyncBatch<TDraft, TIntegrity> = {
+      drafts: current.drafts,
+      replayChunks: [...current.replayChunks, chunk],
+      integrityEvents: current.integrityEvents,
+    };
+    if (
+      hasItems(current) &&
+      (candidate.replayChunks.length > maxChunks || !fits(candidate))
+    ) {
+      pushBatch();
+    }
+    current.replayChunks.push(chunk);
+  }
+
+  pushBatch();
+  return batches;
 }
