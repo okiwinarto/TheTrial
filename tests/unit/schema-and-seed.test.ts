@@ -1,7 +1,7 @@
 // tests/unit/schema-and-seed.test.ts
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { getDefaultBatchQuestions } from "@/lib/seed/default-questions";
-import { POOL_CONFIG, getDb, getPool } from "@/db/index";
+import { POOL_CONFIG, getDb, getPool, parseMysqlPoolOptions } from "@/db/index";
 import {
   batches,
   participants,
@@ -82,5 +82,18 @@ describe("schema and seeded question bank", () => {
     expect(second).toEqual({ allowed: true, retryAfterSec: 0 });
     expect(third.allowed).toBe(false);
     expect(third.retryAfterSec).toBeGreaterThanOrEqual(1);
+  });
+
+  it("normalizes localhost (case-insensitive) to 127.0.0.1 in parseMysqlPoolOptions", () => {
+    const lower = parseMysqlPoolOptions("mysql://trial_user:pass123@localhost:3306/the_trial");
+    const mixed = parseMysqlPoolOptions("mysql://trial_user:pass123@LocalHost:3307/the_trial");
+    const ipv4 = parseMysqlPoolOptions("mysql://trial_user:pass123@127.0.0.1:3306/the_trial");
+    const remote = parseMysqlPoolOptions("mysql://trial_user:pass123@db.internal:3306/the_trial");
+
+    expect(lower.host).toBe("127.0.0.1");
+    expect(mixed.host).toBe("127.0.0.1");
+    expect(mixed.port).toBe(3307);
+    expect(ipv4.host).toBe("127.0.0.1");
+    expect(remote.host).toBe("db.internal");
   });
 });

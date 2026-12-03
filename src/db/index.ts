@@ -16,7 +16,7 @@ type GlobalDbCache = {
 
 const globalCache = globalThis as unknown as GlobalDbCache;
 
-function parseMysqlPoolOptions(databaseUrl: string): PoolOptions {
+export function parseMysqlPoolOptions(databaseUrl: string): PoolOptions {
   let parsed: URL;
   try {
     parsed = new URL(databaseUrl);
@@ -39,8 +39,11 @@ function parseMysqlPoolOptions(databaseUrl: string): PoolOptions {
     );
   }
 
+  const rawHost = parsed.hostname || "127.0.0.1";
+  const host = rawHost.toLowerCase() === "localhost" ? "127.0.0.1" : rawHost;
+
   return {
-    host: parsed.hostname || "127.0.0.1",
+    host,
     port: parsed.port ? Number(parsed.port) : 3306,
     user: decodeURIComponent(parsed.username),
     password: decodeURIComponent(parsed.password),
