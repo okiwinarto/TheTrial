@@ -404,7 +404,10 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
       ).toBeVisible();
       await expect(dialog.getByText(/Events \d+\/\d+/)).toBeVisible();
 
-      const playButton = dialog.getByRole("button", { name: "Play" });
+      const playButton = dialog.getByRole("button", {
+        name: "Play",
+        exact: true,
+      });
       if (await playButton.isEnabled()) {
         await playButton.click();
       }

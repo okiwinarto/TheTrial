@@ -28,9 +28,26 @@ npm run build
 npm audit --omit=dev
 ```
 
-Verify the standalone bundle includes traced assets:
-- `.next/standalone/.next/`
+Verify the standalone bundle includes traced assets and copy static/public **contents** (not the folders themselves, because `.next/standalone/public/` may already exist from traced WASM files—copying the folder into an existing directory nests `/public/public/workers/debug-runner.js` and breaks worker loading):
+
+```powershell
+# Windows (PowerShell): copy folder contents into .next/standalone
+New-Item -ItemType Directory -Force -Path ".next/standalone/.next/static", ".next/standalone/public" | Out-Null
+Copy-Item ".next/static/*" ".next/standalone/.next/static/" -Recurse -Force
+Copy-Item "public/*" ".next/standalone/public/" -Recurse -Force
+```
+
+```bash
+# Linux / macOS (Bash): copy folder contents into .next/standalone
+mkdir -p .next/standalone/.next/static .next/standalone/public
+cp -R .next/static/. .next/standalone/.next/static/
+cp -R public/. .next/standalone/public/
+```
+
+Confirm these paths exist directly (without a nested `public/public` or `static/static` directory):
+- `.next/standalone/.next/static/`
 - `.next/standalone/public/wasm/sql-wasm.wasm`
+- `.next/standalone/public/workers/debug-runner.js`
 - `.next/standalone/src/lib/grading/stage3-worker-script.mjs`
 
 Run live verification against local MySQL (`127.0.0.1:3306`):
@@ -95,7 +112,7 @@ Apply environment variables to the Hostinger Node.js app for `thetrial.okiwinart
    - `nodeVersion`: `22`
    - Build command: `npm run build`
    - Start command: `node .next/standalone/server.js`
-3. If deploying prebuilt standalone artifacts manually, copy `.next/static` into `.next/standalone/.next/static` and `public` into `.next/standalone/public` before starting `node .next/standalone/server.js`.
+3. If deploying prebuilt standalone artifacts manually, copy the **contents** of `.next/static` (`*` in PowerShell / `/.` in Unix `cp -R`) into `.next/standalone/.next/static/` and the **contents** of `public` into `.next/standalone/public/` before starting `node .next/standalone/server.js` (avoid copying the `public` directory itself into an already-existing `.next/standalone/public/`, which creates a nested `public/public/workers/debug-runner.js`).
 
 ---
 
