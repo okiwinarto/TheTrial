@@ -1,4 +1,4 @@
-# The Trial (`v1.2.0`)
+# The Trial (`v1.2.1`)
 
 An anti-AI technical screening platform for IT programmer interns in **Bahasa Indonesia (default) + live `ID / EN` toggle**, designed for up to 100 concurrent participants on Hostinger Node.js (`standalone`) and local MySQL (`127.0.0.1:3306`).
 

@@ -2,6 +2,11 @@
 
 All notable changes to **The Trial** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-04
+
+### Added
+- Dark Arena shield + code (`< >`) browser tab favicon (`src/app/icon.svg`, `src/app/favicon.ico`) and Apple Touch icon (`src/app/apple-icon.png`).
+
 ## [1.2.0] - 2026-12-04
 
 ### Added
