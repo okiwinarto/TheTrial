@@ -139,7 +139,7 @@ describe("AntiCheatMonitor telemetry & canary handling", () => {
     expect(finalEvents).toHaveLength(2);
     expect(finalEvents[0]).toMatchObject({ eventType: "tab_switch", durationMs: 20_000 });
     expect(finalEvents[1]).toMatchObject({ eventType: "fullscreen_exit", durationMs: 20_000 });
-    expect(notices.some((m) => m.includes("20.0s"))).toBe(true);
+    expect(notices.some((m) => m.includes("20.0"))).toBe(true);
 
     // Acknowledge removes only confirmed count
     monitor.acknowledgeQueuedEvents(1);

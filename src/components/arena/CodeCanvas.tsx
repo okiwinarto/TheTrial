@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 
 export interface CodeCanvasProps {
   code: string;
@@ -116,6 +117,7 @@ export function CodeCanvas({
   language,
   onCanaryTriggered,
 }: CodeCanvasProps) {
+  const { t } = useLocale();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(720);
@@ -230,7 +232,10 @@ export function CodeCanvas({
       <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-secondary)]">
         <span className="uppercase tracking-wider">{language}</span>
         <span className="text-[var(--text-muted)]">
-          Protected HiDPI Canvas · Copy Disabled
+          {t(
+            "Canvas HiDPI Terproteksi · Salin Teks Dimatikan",
+            "Protected HiDPI Canvas · Copy Disabled"
+          )}
         </span>
       </div>
 

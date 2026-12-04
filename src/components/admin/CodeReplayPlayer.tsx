@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw } from "lucide-react";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 import {
   buildReplayEventCountMap,
   computeReplayState,
@@ -36,6 +37,7 @@ type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
  * keystroke deltas at `1x`, `4x`, or `8x` speed with a scrubbable time slider.
  */
 export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
+  const { t } = useLocale();
   const [selectedQuestionId, setSelectedQuestionId] = useState<number>(
     replays[0]?.questionId ?? 0
   );
@@ -112,7 +114,10 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
   if (!activeReplay) {
     return (
       <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-sm text-[var(--text-secondary)]">
-        No Stage 2 or Stage 3 questions available for replay in this batch.
+        {t(
+          "Tidak ada soal Tahap 2 atau Tahap 3 yang tersedia untuk replay pada batch ini.",
+          "No Stage 2 or Stage 3 questions available for replay in this batch."
+        )}
       </div>
     );
   }
@@ -183,12 +188,12 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
               {isPlaying ? (
                 <>
                   <Pause className="h-3.5 w-3.5" />
-                  Pause
+                  {t("Jeda", "Pause")}
                 </>
               ) : (
                 <>
                   <Play className="h-3.5 w-3.5" />
-                  Play
+                  {t("Putar", "Play")}
                 </>
               )}
             </button>
@@ -197,7 +202,7 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
               type="button"
               onClick={handleReset}
               disabled={offsetMs === 0 && !isPlaying}
-              aria-label="Reset replay to start"
+              aria-label={t("Reset replay ke awal", "Reset replay to start")}
               className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -229,7 +234,7 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
             </span>
             <span className="text-[var(--text-muted)]">·</span>
             <span>
-              Events {snapshot.appliedEventCount}/{snapshot.totalEvents}
+              {t("Event", "Events")} {snapshot.appliedEventCount}/{snapshot.totalEvents}
             </span>
           </div>
         </div>
@@ -237,7 +242,7 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
         <div className="mt-3">
           <input
             type="range"
-            aria-label="Replay timeline scrubber"
+            aria-label={t("Penggeser lini masa replay", "Replay timeline scrubber")}
             min={0}
             max={Math.max(1, durationMs)}
             value={Math.min(offsetMs, Math.max(1, durationMs))}
@@ -253,7 +258,10 @@ export function CodeReplayPlayer({ replays }: CodeReplayPlayerProps) {
 
       {events.length === 0 && (
         <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs text-[var(--text-secondary)]">
-          No keystroke replay deltas recorded for this question yet — showing starter code template.
+          {t(
+            "Belum ada delta Code Replay untuk soal ini — menampilkan template kode awal.",
+            "No keystroke replay deltas recorded for this question yet — showing starter code template."
+          )}
         </div>
       )}
 

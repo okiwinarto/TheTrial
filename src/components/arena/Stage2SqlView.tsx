@@ -10,6 +10,7 @@ import {
   Table2,
   CheckCircle2,
 } from "lucide-react";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 import {
   runBrowserSqlQuery,
   type BrowserSqlResult,
@@ -36,6 +37,7 @@ export function Stage2SqlView({
   onSubmitStage,
   isSubmitting,
 }: Stage2SqlViewProps) {
+  const { t } = useLocale();
   const [activeIndex, setActiveIndex] = useState(0);
   const [running, setRunning] = useState(false);
   const [resultsByQuestion, setResultsByQuestion] = useState<
@@ -49,7 +51,10 @@ export function Stage2SqlView({
   if (!question) {
     return (
       <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        No active questions configured for Stage 2.
+        {t(
+          "Belum ada soal aktif yang dikonfigurasi untuk Babak 2.",
+          "No active questions configured for Stage 2."
+        )}
       </div>
     );
   }
@@ -93,7 +98,6 @@ export function Stage2SqlView({
 
   return (
     <div className="space-y-4">
-      {/* Task tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           {questions.map((q, idx) => {
@@ -119,26 +123,28 @@ export function Stage2SqlView({
           })}
         </div>
         <div className="font-mono text-xs text-[var(--text-secondary)]">
-          {filledCount}/{questions.length} drafted · SQLite WASM Local Runner
+          {filledCount}/{questions.length}{" "}
+          {t("terisi · Runner SQLite WASM Lokal", "drafted · SQLite WASM Local Runner")}
         </div>
       </div>
 
-      {/* Main split workspace */}
       <div className="grid gap-4 lg:grid-cols-12">
-        {/* Left column: Prompt + Schema Inspector */}
         <div className="lg:col-span-5 space-y-4">
           <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="font-mono text-xs text-[var(--status-clean)]">
-                  STAGE 02 · QUERY {safeIndex + 1} OF {questions.length}
+                  {t(
+                    `BABAK 02 · QUERY ${safeIndex + 1} DARI ${questions.length}`,
+                    `STAGE 02 · QUERY ${safeIndex + 1} OF ${questions.length}`
+                  )}
                 </div>
                 <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
                   {question.title}
                 </h2>
               </div>
               <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-secondary)]">
-                {question.points} pts
+                {question.points} {t("poin", "pts")}
               </span>
             </div>
 
@@ -149,10 +155,12 @@ export function Stage2SqlView({
             <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono uppercase tracking-wider text-[var(--text-muted)]">
-                  Expected Output Columns
+                  {t("Kolom Output yang Diharapkan", "Expected Output Columns")}
                 </span>
                 <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
-                  {question.orderMatters ? "Order matters" : "Order independent"}
+                  {question.orderMatters
+                    ? t("Urutan wajib sama", "Order matters")
+                    : t("Urutan bebas", "Order independent")}
                 </span>
               </div>
               <div className="font-mono text-[var(--accent-focus)]">
@@ -164,7 +172,7 @@ export function Stage2SqlView({
           <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3">
             <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               <Database className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
-              <span>Clinic Schema Inspector</span>
+              <span>{t("Inspektor Skema Klinik", "Clinic Schema Inspector")}</span>
             </div>
 
             <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
@@ -193,12 +201,14 @@ export function Stage2SqlView({
           </div>
         </div>
 
-        {/* Right column: SQL Editor & Result Table */}
         <div className="lg:col-span-7 space-y-4">
           <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2.5">
               <span className="font-mono text-xs text-[var(--text-secondary)]">
-                SQLITE READ-ONLY EDITOR · SELECT / WITH ONLY
+                {t(
+                  "EDITOR SQLITE READ-ONLY · HANYA SELECT / WITH",
+                  "SQLITE READ-ONLY EDITOR · SELECT / WITH ONLY"
+                )}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -210,7 +220,7 @@ export function Stage2SqlView({
                   }
                   className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
-                  Reset Template
+                  {t("Reset Template", "Reset Template")}
                 </button>
                 <button
                   type="button"
@@ -219,7 +229,11 @@ export function Stage2SqlView({
                   className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-focus)] px-3 py-1 font-mono text-xs font-semibold text-[#061118] transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
                   <Play className="h-3 w-3" />
-                  <span>{running ? "Running..." : "Run Query (Ctrl+Enter)"}</span>
+                  <span>
+                    {running
+                      ? t("Menjalankan...", "Running...")
+                      : t("Jalankan Query (Ctrl+Enter)", "Run Query (Ctrl+Enter)")}
+                  </span>
                 </button>
               </div>
             </div>
@@ -234,27 +248,38 @@ export function Stage2SqlView({
               autoCapitalize="off"
               autoComplete="off"
               rows={11}
-              placeholder="Write your SELECT query here..."
+              placeholder={t(
+                "Tulis query SELECT Anda di sini...",
+                "Write your SELECT query here..."
+              )}
               className="w-full resize-y bg-[#090B0E] p-4 font-mono text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
           </div>
 
-          {/* Preview Results */}
           <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2 font-mono text-xs text-[var(--text-secondary)]">
-              <span>Query Output Preview</span>
+              <span>{t("Pratinjau Hasil Query", "Query Output Preview")}</span>
               {currentResult && (
                 <span>
                   {currentResult.ok
-                    ? `${currentResult.rowCount} row${currentResult.rowCount === 1 ? "" : "s"} · ${currentResult.elapsedMs}ms`
-                    : `Error · ${currentResult.elapsedMs}ms`}
+                    ? t(
+                        `${currentResult.rowCount} baris · ${currentResult.elapsedMs}ms`,
+                        `${currentResult.rowCount} row${currentResult.rowCount === 1 ? "" : "s"} · ${currentResult.elapsedMs}ms`
+                      )
+                    : t(
+                        `Error · ${currentResult.elapsedMs}ms`,
+                        `Error · ${currentResult.elapsedMs}ms`
+                      )}
                 </span>
               )}
             </div>
 
             {!currentResult ? (
               <div className="p-5 text-xs text-[var(--text-muted)]">
-                Run your query to preview rows locally using SQLite WASM.
+                {t(
+                  "Jalankan query Anda untuk melihat hasil baris secara lokal menggunakan SQLite WASM.",
+                  "Run your query to preview rows locally using SQLite WASM."
+                )}
               </div>
             ) : !currentResult.ok ? (
               <div className="p-4 font-mono text-xs text-[var(--status-danger)] bg-[var(--status-danger)]/5">
@@ -262,7 +287,10 @@ export function Stage2SqlView({
               </div>
             ) : currentResult.columns.length === 0 ? (
               <div className="p-5 text-xs text-[var(--text-muted)]">
-                Query executed with 0 columns returned.
+                {t(
+                  "Query dieksekusi dengan 0 kolom.",
+                  "Query executed with 0 columns returned."
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto max-h-72">
@@ -286,7 +314,10 @@ export function Stage2SqlView({
                           colSpan={currentResult.columns.length}
                           className="px-3 py-4 text-center text-[var(--text-muted)]"
                         >
-                          Query returned 0 rows.
+                          {t(
+                            "Query menghasilkan 0 baris.",
+                            "Query returned 0 rows."
+                          )}
                         </td>
                       </tr>
                     ) : (
@@ -316,14 +347,16 @@ export function Stage2SqlView({
                 </table>
                 {currentResult.truncated && (
                   <div className="border-t border-[var(--border-hairline)] px-3 py-2 font-mono text-[11px] text-[var(--status-warn)]">
-                    Preview capped at 500 rows.
+                    {t(
+                      "Pratinjau dibatasi maksimal 500 baris.",
+                      "Preview capped at 500 rows."
+                    )}
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* Stage controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
             <div className="flex items-center gap-2">
               <button
@@ -332,7 +365,7 @@ export function Stage2SqlView({
                 onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
-                Previous
+                {t("Sebelumnya", "Previous")}
               </button>
               <button
                 type="button"
@@ -342,7 +375,7 @@ export function Stage2SqlView({
                 }
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
-                Next
+                {t("Berikutnya", "Next")}
               </button>
             </div>
 
@@ -353,7 +386,12 @@ export function Stage2SqlView({
               className="inline-flex items-center gap-2 rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Lock className="h-3.5 w-3.5" />
-              <span>Lock Stage 2 &amp; Advance to Stage 3</span>
+              <span>
+                {t(
+                  "Kunci Babak 2 & Lanjut ke Babak 3",
+                  "Lock Stage 2 & Advance to Stage 3"
+                )}
+              </span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -367,14 +405,17 @@ export function Stage2SqlView({
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--status-warn)]" />
               <div className="space-y-1.5">
                 <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                  Confirm Stage 2 Lock
+                  {t("Konfirmasi Kunci Babak 2", "Confirm Stage 2 Lock")}
                 </h3>
                 <p className="text-sm text-[var(--text-secondary)]">
-                  You have drafted{" "}
+                  {t("Anda telah menulis", "You have drafted")}{" "}
                   <span className="font-mono font-semibold text-[var(--text-primary)]">
-                    {filledCount} of {questions.length}
+                    {filledCount} {t("dari", "of")} {questions.length}
                   </span>{" "}
-                  SQL queries. Once locked, Stage 2 will be graded and you cannot return.
+                  {t(
+                    "query SQL. Setelah dikunci, Babak 2 langsung dinilai dan Anda tidak dapat kembali.",
+                    "SQL queries. Once locked, Stage 2 will be graded and you cannot return."
+                  )}
                 </p>
               </div>
             </div>
@@ -386,7 +427,7 @@ export function Stage2SqlView({
                 onClick={() => setConfirmOpen(false)}
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
-                Review Queries
+                {t("Periksa Query", "Review Queries")}
               </button>
               <button
                 type="button"
@@ -397,7 +438,9 @@ export function Stage2SqlView({
                 }}
                 className="inline-flex items-center gap-1.5 rounded bg-[var(--status-clean)] px-4 py-1.5 text-xs font-semibold text-[#05130D] disabled:opacity-50"
               >
-                {isSubmitting ? "Locking..." : "Confirm & Proceed"}
+                {isSubmitting
+                  ? t("Mengunci...", "Locking...")
+                  : t("Konfirmasi & Lanjut", "Confirm & Proceed")}
               </button>
             </div>
           </div>

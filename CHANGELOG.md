@@ -2,6 +2,18 @@
 
 All notable changes to **The Trial** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-04
+
+### Added
+- Bilingual localization framework (`src/lib/i18n/index.ts`, `src/components/i18n/LocaleProvider.tsx`, `src/components/i18n/LanguageToggle.tsx`) defaulting to Bahasa Indonesia (`id`) with live `ID / EN` toggle persisted in `localStorage` (`thetrial_locale`) and synced to `<html lang>`.
+- Unit tests in `tests/unit/i18n.test.ts` covering locale normalization, `pickText`, Indonesian/English status & integrity tier labels, and localized anti-cheat notice messages.
+
+### Changed
+- Localized all candidate routes (`/`, `/join`, `/lobby`, `/arena`, `/submitted`), Arena stage components (`Stage1View`, `Stage2SqlView`, `Stage3DebugView`, `CodeCanvas`), `AntiCheatMonitor` banner notices, and all Proctor Admin pages (`/admin/login`, `/admin`, `/admin/batches/[id]/participants`, `questions`, `live`, `results`, `AdminNav`, `CodeReplayPlayer`) to Bahasa Indonesia by default with live `ID / EN` switching.
+- Updated Playwright E2E flow (`tests/e2e/full-trial-flow.spec.ts`) to verify Indonesian default UI and live `EN` ↔ `ID` toggle switching on `/admin/login`.
+- Updated `docs/deployment-hostinger.md` to warn against setting `NODE_ENV=production` in Hostinger custom build environment variables so `devDependencies` (`tailwindcss`, `typescript`) install cleanly.
+- Bumped `package.json` version to `1.1.0`.
+
 ## [1.0.0] - 2026-12-03
 
 ### Added

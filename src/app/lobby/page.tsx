@@ -12,6 +12,8 @@ import {
   ShieldAlert,
   Timer,
 } from "lucide-react";
+import { LanguageToggle } from "@/components/i18n/LanguageToggle";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 import { preloadSqlWasm } from "@/lib/client/sql-browser";
 
 interface ArenaStatusResponse {
@@ -31,6 +33,7 @@ interface ArenaStatusResponse {
 
 export default function LobbyPage() {
   const router = useRouter();
+  const { t } = useLocale();
   const [statusData, setStatusData] = useState<ArenaStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [wasmState, setWasmState] = useState<"loading" | "ready" | "error">("loading");
@@ -39,7 +42,6 @@ export default function LobbyPage() {
   const [fullscreenSupported, setFullscreenSupported] = useState(true);
   const [fullscreenError, setFullscreenError] = useState<string | null>(null);
 
-  // Silent WASM preload & environment checks
   useEffect(() => {
     let active = true;
     void preloadSqlWasm().then((res) => {
@@ -70,7 +72,6 @@ export default function LobbyPage() {
     };
   }, []);
 
-  // Poll GET /api/arena/status every 3-4s with random jitter
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -126,7 +127,10 @@ export default function LobbyPage() {
       setIsFullscreen(true);
     } catch {
       setFullscreenError(
-        "Fullscreen request was declined by your browser. You can still enter Fullscreen once the Arena opens."
+        t(
+          "Permintaan Fullscreen ditolak browser Anda. Anda masih bisa mengaktifkan Fullscreen setelah Arena dibuka.",
+          "Fullscreen request was declined by your browser. You can still enter Fullscreen once the Arena opens."
+        )
       );
     }
   };
@@ -136,7 +140,7 @@ export default function LobbyPage() {
       <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
         <div className="flex items-center gap-3 font-mono text-sm text-[var(--text-secondary)]">
           <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-focus)]" />
-          <span>Connecting to Waiting Lobby...</span>
+          <span>{t("Menghubungkan ke Ruang Tunggu...", "Connecting to Waiting Lobby...")}</span>
         </div>
       </main>
     );
@@ -146,13 +150,21 @@ export default function LobbyPage() {
     return (
       <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
         <div className="w-full max-w-lg rounded-md border border-[var(--status-danger)]/50 bg-[var(--bg-surface)] p-6 space-y-4">
-          <div className="flex items-center gap-2.5 text-[var(--status-danger)]">
-            <ShieldAlert className="h-5 w-5" />
-            <h1 className="text-lg font-semibold">Session Frozen by Proctor</h1>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 text-[var(--status-danger)]">
+              <ShieldAlert className="h-5 w-5" />
+              <h1 className="text-lg font-semibold">
+                {t("Sesi Dibekukan oleh Proctor", "Session Frozen by Proctor")}
+              </h1>
+            </div>
+            <LanguageToggle />
           </div>
           <p className="text-sm text-[var(--text-secondary)]">
             {statusData.participant.disqualifiedReason ||
-              "Your examination session has been frozen. Please contact your Proctor on Zoom."}
+              t(
+                "Sesi ujian Anda telah dibekukan. Silakan hubungi Proctor di Zoom.",
+                "Your examination session has been frozen. Please contact your Proctor on Zoom."
+              )}
           </p>
         </div>
       </main>
@@ -164,14 +176,14 @@ export default function LobbyPage() {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
       <header className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4 gap-3">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] font-mono text-xs font-semibold text-[var(--accent-focus)]">
               TT
             </span>
             <div>
               <div className="text-sm font-semibold text-[var(--text-primary)]">
-                {statusData?.title || "Examination Lobby"}
+                {statusData?.title || t("Ruang Tunggu Ujian", "Examination Lobby")}
               </div>
               {statusData?.subtitle && (
                 <div className="text-xs text-[var(--text-secondary)]">
@@ -181,13 +193,16 @@ export default function LobbyPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1 font-mono text-xs text-[var(--text-secondary)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--status-warn)]" />
-            <span>
-              {statusData?.batchStatus === "ended"
-                ? "BATCH ENDED"
-                : "WAITING FOR PROCTOR"}
-            </span>
+          <div className="flex items-center gap-2.5">
+            <LanguageToggle />
+            <div className="flex items-center gap-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1 font-mono text-xs text-[var(--text-secondary)]">
+              <span className="h-2 w-2 rounded-full bg-[var(--status-warn)]" />
+              <span>
+                {statusData?.batchStatus === "ended"
+                  ? t("SESI SELESAI", "BATCH ENDED")
+                  : t("MENUNGGU PROCTOR", "WAITING FOR PROCTOR")}
+              </span>
+            </div>
           </div>
         </div>
       </header>
@@ -197,28 +212,35 @@ export default function LobbyPage() {
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
             <div className="space-y-1">
               <div className="font-mono text-xs uppercase tracking-wider text-[var(--accent-focus)]">
-                CANDIDATE READY ROOM
+                {t("RUANG KESIAPAN PESERTA", "CANDIDATE READY ROOM")}
               </div>
               <h1 className="text-xl font-semibold text-[var(--text-primary)]">
-                Welcome, {statusData?.participant.name}
+                {t("Selamat datang,", "Welcome,")} {statusData?.participant.name}
               </h1>
               <p className="text-sm text-[var(--text-secondary)]">
                 {statusData?.batchStatus === "ended"
-                  ? "This examination batch has ended."
-                  : "Keep this tab focused. The Arena will open automatically as soon as the Proctor starts the batch."}
+                  ? t(
+                      "Batch ujian ini telah berakhir.",
+                      "This examination batch has ended."
+                    )
+                  : t(
+                      "Tetap fokus di tab ini. Arena akan terbuka otomatis begitu Proctor memulai sesi ujian.",
+                      "Keep this tab focused. The Arena will open automatically as soon as the Proctor starts the batch."
+                    )}
               </p>
             </div>
 
             <div className="flex items-center gap-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
               <Timer className="h-4 w-4 text-[var(--accent-focus)]" />
-              <span>{durationMinutes}:00 EXAM</span>
+              <span>
+                {durationMinutes}:00 {t("UJIAN", "EXAM")}
+              </span>
             </div>
           </div>
 
-          {/* Environment Pre-flight Checklist */}
           <div className="space-y-2.5">
             <div className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
-              Pre-Flight Readiness Checks
+              {t("Pemeriksaan Kesiapan Pra-Ujian", "Pre-Flight Readiness Checks")}
             </div>
 
             <div className="flex items-center justify-between rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-3 text-xs">
@@ -226,26 +248,29 @@ export default function LobbyPage() {
                 <Database className="h-4 w-4 text-[var(--accent-focus)]" />
                 <div>
                   <div className="font-medium text-[var(--text-primary)]">
-                    In-Browser SQLite WASM Runtime
+                    {t("Mesin SQLite WASM di Browser", "In-Browser SQLite WASM Runtime")}
                   </div>
                   <div className="text-[var(--text-muted)]">
-                    Preloaded silently for Stage 2 zero-latency queries
+                    {t(
+                      "Dimuat diam-diam di awal untuk query instan Babak 2 tanpa jeda server",
+                      "Preloaded silently for Stage 2 zero-latency queries"
+                    )}
                   </div>
                 </div>
               </div>
               {wasmState === "ready" ? (
                 <span className="inline-flex items-center gap-1 font-mono text-[var(--status-clean)]">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  READY
+                  {t("SIAP", "READY")}
                 </span>
               ) : wasmState === "loading" ? (
                 <span className="inline-flex items-center gap-1 font-mono text-[var(--text-secondary)]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  WARMING
+                  {t("MEMUAT", "WARMING")}
                 </span>
               ) : (
                 <span className="font-mono text-[var(--status-warn)]">
-                  RETRY ON ENTRY
+                  {t("MUAT ULANG DI ARENA", "RETRY ON ENTRY")}
                 </span>
               )}
             </div>
@@ -255,24 +280,30 @@ export default function LobbyPage() {
                 <Monitor className="h-4 w-4 text-[var(--accent-focus)]" />
                 <div>
                   <div className="font-medium text-[var(--text-primary)]">
-                    Desktop Viewport (&ge; 1024px)
+                    {t("Layar Desktop (>= 1024px)", "Desktop Viewport (>= 1024px)")}
                   </div>
                   <div className="text-[var(--text-muted)]">
                     {isDesktopViewport
-                      ? "Desktop screen width verified."
-                      : "Viewport is narrower than 1024px; expand your browser window for optimal SQL & code layout."}
+                      ? t(
+                          "Lebar layar desktop terverifikasi.",
+                          "Desktop screen width verified."
+                        )
+                      : t(
+                          "Lebar layar kurang dari 1024px; perlebar jendela browser agar tampilan SQL & kode optimal.",
+                          "Viewport is narrower than 1024px; expand your browser window for optimal SQL & code layout."
+                        )}
                   </div>
                 </div>
               </div>
               {isDesktopViewport ? (
                 <span className="inline-flex items-center gap-1 font-mono text-[var(--status-clean)]">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  VERIFIED
+                  {t("TERVERIFIKASI", "VERIFIED")}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 font-mono text-[var(--status-warn)]">
                   <AlertTriangle className="h-3.5 w-3.5" />
-                  NARROW
+                  {t("SEMPIT", "NARROW")}
                 </span>
               )}
             </div>
@@ -282,14 +313,20 @@ export default function LobbyPage() {
                 <Expand className="h-4 w-4 text-[var(--accent-focus)]" />
                 <div>
                   <div className="font-medium text-[var(--text-primary)]">
-                    Fullscreen Mode Check
+                    {t("Pemeriksaan Mode Fullscreen", "Fullscreen Mode Check")}
                   </div>
                   <div className="text-[var(--text-muted)]">
                     {isFullscreen
-                      ? "Fullscreen active."
+                      ? t("Mode Fullscreen aktif.", "Fullscreen active.")
                       : fullscreenSupported
-                        ? "Recommended before exam start to prevent accidental focus exits."
-                        : "Fullscreen API unavailable in this browser; standard window fallback applies."}
+                        ? t(
+                            "Disarankan sebelum ujian dimulai agar tidak keluar fokus secara tidak sengaja.",
+                            "Recommended before exam start to prevent accidental focus exits."
+                          )
+                        : t(
+                            "API Fullscreen tidak tersedia di browser ini; mode jendela standar dipakai.",
+                            "Fullscreen API unavailable in this browser; standard window fallback applies."
+                          )}
                   </div>
                 </div>
               </div>
@@ -297,7 +334,7 @@ export default function LobbyPage() {
               {isFullscreen ? (
                 <span className="inline-flex items-center gap-1 font-mono text-[var(--status-clean)]">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  ACTIVE
+                  {t("AKTIF", "ACTIVE")}
                 </span>
               ) : fullscreenSupported ? (
                 <button
@@ -305,7 +342,7 @@ export default function LobbyPage() {
                   onClick={() => void handleEnterFullscreen()}
                   className="rounded border border-[var(--accent-focus)]/50 bg-[var(--accent-focus)]/10 px-3 py-1 font-mono text-[11px] font-medium text-[var(--accent-focus)] hover:bg-[var(--accent-focus)]/20"
                 >
-                  Enter Fullscreen
+                  {t("Aktifkan Fullscreen", "Enter Fullscreen")}
                 </button>
               ) : (
                 <span className="font-mono text-[var(--text-muted)]">FALLBACK</span>
@@ -319,13 +356,33 @@ export default function LobbyPage() {
 
           <div className="rounded border border-[var(--border-hairline)] bg-[#090B0E] p-4 text-xs text-[var(--text-secondary)] space-y-1.5">
             <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-primary)]">
-              Exam Rules &amp; Zoom Proctoring
+              {t("Aturan Ujian & Pengawasan Zoom", "Exam Rules & Zoom Proctoring")}
             </div>
             <ul className="list-disc pl-4 space-y-1">
-              <li>Stages lock monotonically (Stage 1 &rarr; Stage 2 &rarr; Stage 3).</li>
-              <li>Copy, paste, drop, context menu, and DevTools shortcuts are monitored and blocked.</li>
-              <li>Brief OS/Zoom popups (&lt; 3s) receive minimal tolerance penalties; prolonged tab switches reduce Trust Score.</li>
-              <li>No browser camera or microphone permissions are required.</li>
+              <li>
+                {t(
+                  "Babak terkunci satu arah (Babak 1 -> Babak 2 -> Babak 3).",
+                  "Stages lock monotonically (Stage 1 -> Stage 2 -> Stage 3)."
+                )}
+              </li>
+              <li>
+                {t(
+                  "Copy, paste, drop teks, klik kanan, dan pintasan DevTools dipantau serta diblokir.",
+                  "Copy, paste, drop, context menu, and DevTools shortcuts are monitored and blocked."
+                )}
+              </li>
+              <li>
+                {t(
+                  "Popup Zoom/OS singkat (< 3 detik) mendapat toleransi minimal; pindah tab yang lama mengurangi Trust Score.",
+                  "Brief OS/Zoom popups (< 3s) receive minimal tolerance penalties; prolonged tab switches reduce Trust Score."
+                )}
+              </li>
+              <li>
+                {t(
+                  "Aplikasi web tidak meminta izin kamera atau mikrofon (tetap nyalakan kamera & mic di Zoom).",
+                  "No browser camera or microphone permissions are required."
+                )}
+              </li>
             </ul>
           </div>
         </div>

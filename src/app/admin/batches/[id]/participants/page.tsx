@@ -25,6 +25,8 @@ import {
   type BatchStatus,
   type ParticipantStatus,
 } from "@/components/admin/admin-utils";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import { getParticipantStatusLabel, pickText } from "@/lib/i18n";
 
 interface BatchInfo {
   id: number;
@@ -63,6 +65,7 @@ interface ImportResult {
 export default function AdminBatchParticipantsPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { locale, t } = useLocale();
   const batchId = params.id;
 
   const [batch, setBatch] = useState<BatchInfo | null>(null);
@@ -93,7 +96,10 @@ export default function AdminBatchParticipantsPage() {
       return;
     }
     if (!res.ok || !res.data) {
-      setError(res.error ?? "Failed to load participants");
+      setError(
+        res.error ??
+          pickText(locale, "Gagal memuat daftar peserta", "Failed to load participants")
+      );
       setLoading(false);
       return;
     }
@@ -102,7 +108,7 @@ export default function AdminBatchParticipantsPage() {
     setBatch(res.data.batch);
     setParticipants(res.data.participants);
     setLoading(false);
-  }, [batchId, router]);
+  }, [batchId, locale, router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -117,7 +123,7 @@ export default function AdminBatchParticipantsPage() {
         return;
       }
       if (!res.ok || !res.data) {
-        setError(res.error ?? "Failed to load participants");
+        setError(res.error ?? "Gagal memuat daftar peserta");
         setLoading(false);
         return;
       }
@@ -163,7 +169,10 @@ export default function AdminBatchParticipantsPage() {
       return;
     }
     if (!res.ok || !res.data) {
-      setError(res.error ?? "Failed to import participants");
+      setError(
+        res.error ??
+          pickText(locale, "Gagal mengimpor peserta", "Failed to import participants")
+      );
       return;
     }
 
@@ -204,7 +213,10 @@ export default function AdminBatchParticipantsPage() {
       return;
     }
     if (!res.ok || !res.data) {
-      setError(res.error ?? "Failed to add participant");
+      setError(
+        res.error ??
+          pickText(locale, "Gagal menambahkan peserta", "Failed to add participant")
+      );
       return;
     }
 
@@ -256,10 +268,13 @@ export default function AdminBatchParticipantsPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
-              Participants & Access Tokens
+              {t("Peserta & Token Akses", "Participants & Access Tokens")}
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Import up to 500 candidates via CSV or paste text, issue unique TRIAL tokens, and export rosters.
+              {t(
+                "Impor hingga 500 peserta via CSV atau tempel teks, terbitkan token unik TRIAL, dan ekspor daftar peserta.",
+                "Import up to 500 candidates via CSV or paste text, issue unique TRIAL tokens, and export rosters."
+              )}
             </p>
           </div>
 
@@ -268,7 +283,7 @@ export default function AdminBatchParticipantsPage() {
             className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-focus)]/50"
           >
             <Download className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
-            Export Tokens CSV
+            {t("Ekspor CSV Token", "Export Tokens CSV")}
           </a>
         </div>
 
@@ -291,7 +306,7 @@ export default function AdminBatchParticipantsPage() {
                 }`}
               >
                 <Upload className="h-3.5 w-3.5" />
-                Bulk CSV / Text Import
+                {t("Impor Massal CSV / Teks", "Bulk CSV / Text Import")}
               </button>
               <button
                 type="button"
@@ -303,14 +318,14 @@ export default function AdminBatchParticipantsPage() {
                 }`}
               >
                 <UserPlus className="h-3.5 w-3.5" />
-                Quick Add Candidate
+                {t("Tambah Satu Peserta", "Quick Add Candidate")}
               </button>
             </div>
 
             {importMode === "csv" && (
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                 <Upload className="h-3.5 w-3.5" />
-                Load .csv / .txt File
+                {t("Muat Berkas .csv / .txt", "Load .csv / .txt File")}
                 <input
                   type="file"
                   accept=".csv,.txt,text/csv,text/plain"
@@ -334,14 +349,19 @@ export default function AdminBatchParticipantsPage() {
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Supports header row or raw lines (`name,email,affiliation` or `name,email`)
+                  {t(
+                    "Mendukung baris header atau data langsung (`name,email,affiliation` atau `name,email`)",
+                    "Supports header row or raw lines (`name,email,affiliation` or `name,email`)"
+                  )}
                 </span>
                 <button
                   type="submit"
                   disabled={importing || !csvText.trim()}
                   className="rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] hover:opacity-90 disabled:opacity-50"
                 >
-                  {importing ? "Generating Tokens..." : "Import & Issue Tokens"}
+                  {importing
+                    ? t("Membuat Token...", "Generating Tokens...")
+                    : t("Impor & Terbitkan Token", "Import & Issue Tokens")}
                 </button>
               </div>
             </form>
@@ -352,14 +372,14 @@ export default function AdminBatchParticipantsPage() {
             >
               <div className="space-y-1">
                 <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                  Name *
+                  {t("Nama *", "Name *")}
                 </label>
                 <input
                   type="text"
                   required
                   value={singleName}
                   onChange={(e) => setSingleName(e.target.value)}
-                  placeholder="Candidate Name"
+                  placeholder={t("Nama Peserta", "Candidate Name")}
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
               </div>
@@ -372,19 +392,19 @@ export default function AdminBatchParticipantsPage() {
                   required
                   value={singleEmail}
                   onChange={(e) => setSingleEmail(e.target.value)}
-                  placeholder="candidate@domain.com"
+                  placeholder={t("peserta@domain.com", "candidate@domain.com")}
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
               </div>
               <div className="space-y-1">
                 <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                  Affiliation
+                  {t("Afiliasi / Asal", "Affiliation")}
                 </label>
                 <input
                   type="text"
                   value={singleAffiliation}
                   onChange={(e) => setSingleAffiliation(e.target.value)}
-                  placeholder="Team / University / Track"
+                  placeholder={t("Tim / Kampus / Jalur", "Team / University / Track")}
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
               </div>
@@ -393,7 +413,9 @@ export default function AdminBatchParticipantsPage() {
                 disabled={importing || !singleName.trim() || !singleEmail.trim()}
                 className="rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] hover:opacity-90 disabled:opacity-50"
               >
-                {importing ? "Adding..." : "Add Candidate"}
+                {importing
+                  ? t("Menambahkan...", "Adding...")
+                  : t("Tambah Peserta", "Add Candidate")}
               </button>
             </form>
           )}
@@ -402,17 +424,17 @@ export default function AdminBatchParticipantsPage() {
             <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-xs space-y-1.5">
               <div className="flex flex-wrap items-center gap-3 font-mono">
                 <span className="text-[var(--status-clean)]">
-                  Created: {importResult.createdCount}
+                  {t("Dibuat:", "Created:")} {importResult.createdCount}
                 </span>
                 <span className="text-[var(--status-warn)]">
-                  Skipped: {importResult.skippedCount}
+                  {t("Dilewati:", "Skipped:")} {importResult.skippedCount}
                 </span>
               </div>
               {importResult.skipped.length > 0 && (
                 <ul className="max-h-28 overflow-y-auto space-y-0.5 text-[11px] text-[var(--text-secondary)]">
                   {importResult.skipped.map((s, idx) => (
                     <li key={idx}>
-                      Line {s.line}: {s.reason}
+                      {t("Baris", "Line")} {s.line}: {s.reason}
                     </li>
                   ))}
                 </ul>
@@ -429,7 +451,10 @@ export default function AdminBatchParticipantsPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, email, affiliation, token..."
+                placeholder={t(
+                  "Cari nama, email, afiliasi, token...",
+                  "Search name, email, affiliation, token..."
+                )}
                 className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none"
               />
             </div>
@@ -437,39 +462,51 @@ export default function AdminBatchParticipantsPage() {
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  ["all", `All (${participants.length})`],
-                  ["not_joined", "Not Joined"],
-                  ["lobby", "Lobby"],
-                  ["in_progress", "In Progress"],
-                  ["submitted", "Submitted"],
-                  ["frozen", "Frozen"],
+                  "all",
+                  "not_joined",
+                  "lobby",
+                  "in_progress",
+                  "submitted",
+                  "frozen",
                 ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setStatusFilter(key)}
-                  className={`rounded border px-2.5 py-1 text-[11px] font-medium ${
-                    statusFilter === key
-                      ? "border-[var(--accent-focus)]/50 bg-[var(--accent-focus)]/10 text-[var(--accent-focus)]"
-                      : "border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map((key) => {
+                const label =
+                  key === "all"
+                    ? t(`Semua (${participants.length})`, `All (${participants.length})`)
+                    : getParticipantStatusLabel(key, locale);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setStatusFilter(key)}
+                    className={`rounded border px-2.5 py-1 text-[11px] font-medium ${
+                      statusFilter === key
+                        ? "border-[var(--accent-focus)]/50 bg-[var(--accent-focus)]/10 text-[var(--accent-focus)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {loading ? (
             <div className="p-8 text-center font-mono text-xs text-[var(--text-secondary)]">
-              Loading participant tokens...
+              {t("Memuat token peserta...", "Loading participant tokens...")}
             </div>
           ) : filteredParticipants.length === 0 ? (
             <div className="p-8 text-center text-xs text-[var(--text-secondary)]">
               {participants.length === 0
-                ? "No candidates imported yet. Paste CSV rows above to issue TRIAL tokens."
-                : "No participants match the current search or status filter."}
+                ? t(
+                    "Belum ada peserta diimpor. Tempel baris CSV di atas untuk menerbitkan token TRIAL.",
+                    "No candidates imported yet. Paste CSV rows above to issue TRIAL tokens."
+                  )
+                : t(
+                    "Tidak ada peserta yang cocok dengan pencarian atau filter status.",
+                    "No participants match the current search or status filter."
+                  )}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -477,13 +514,15 @@ export default function AdminBatchParticipantsPage() {
                 <thead>
                   <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)] font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
                     <th className="px-4 py-2.5">#</th>
-                    <th className="px-4 py-2.5">Candidate</th>
-                    <th className="px-4 py-2.5">Affiliation</th>
-                    <th className="px-4 py-2.5">Access Token</th>
+                    <th className="px-4 py-2.5">{t("Peserta", "Candidate")}</th>
+                    <th className="px-4 py-2.5">{t("Afiliasi", "Affiliation")}</th>
+                    <th className="px-4 py-2.5">{t("Token Akses", "Access Token")}</th>
                     <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5">Session</th>
+                    <th className="px-4 py-2.5">{t("Sesi", "Session")}</th>
                     <th className="px-4 py-2.5 text-right">Trust</th>
-                    <th className="px-4 py-2.5 text-right">Tech Score</th>
+                    <th className="px-4 py-2.5 text-right">
+                      {t("Skor Teknis", "Tech Score")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-hairline)]">
@@ -516,7 +555,10 @@ export default function AdminBatchParticipantsPage() {
                             <button
                               type="button"
                               onClick={() => void handleCopyToken(p)}
-                              aria-label={`Copy token for ${p.name}`}
+                              aria-label={t(
+                                `Salin token untuk ${p.name}`,
+                                `Copy token for ${p.name}`
+                              )}
                               className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                             >
                               {copiedId === p.id ? (
@@ -531,17 +573,19 @@ export default function AdminBatchParticipantsPage() {
                           <span
                             className={`inline-block rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${statusMeta.badgeClass}`}
                           >
-                            {statusMeta.label}
+                            {getParticipantStatusLabel(p.status, locale)}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 font-mono text-[11px] text-[var(--text-secondary)]">
                           {p.hasActiveSession ? (
                             <span className="inline-flex items-center gap-1 text-[var(--status-warn)]">
                               <Lock className="h-3 w-3" />
-                              Locked
+                              {t("Terkunci", "Locked")}
                             </span>
                           ) : (
-                            <span className="text-[var(--text-muted)]">Unbound</span>
+                            <span className="text-[var(--text-muted)]">
+                              {t("Belum Terikat", "Unbound")}
+                            </span>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-right font-mono">

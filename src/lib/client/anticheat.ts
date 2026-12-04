@@ -1,6 +1,11 @@
 "use client";
 
 import {
+  DEFAULT_LOCALE,
+  getAntiCheatNoticeMessage,
+  type Locale,
+} from "@/lib/i18n";
+import {
   calculateIntegrityDeduction,
   detectBurstTyping,
   type IntegrityEventType,
@@ -25,6 +30,7 @@ export interface AntiCheatMonitorOptions {
   onHighSeverityFlush: () => void;
   onNotice?: (notice: AntiCheatBannerNotice) => void;
   onFullscreenStateChange?: (isFullscreen: boolean) => void;
+  getLocale?: () => Locale;
   highSeverityDebounceMs?: number;
 }
 
@@ -249,12 +255,16 @@ export class AntiCheatMonitor {
     return drained;
   }
 
+  private activeLocale(): Locale {
+    return this.options.getLocale?.() ?? DEFAULT_LOCALE;
+  }
+
   reportCanaryTriggered(metadata?: Record<string, unknown>): void {
     this.enqueue(
       "canary_triggered",
       0,
       metadata ?? { source: "dom_canary" },
-      "Protected snippet trap triggered. Activity logged for Proctor review."
+      getAntiCheatNoticeMessage("canary_triggered", this.activeLocale())
     );
   }
 
@@ -279,7 +289,7 @@ export class AntiCheatMonitor {
           charsAdded: check.charsAdded,
           idleBeforeMs: check.idleBeforeMs,
         },
-        "Unusual rapid text insertion detected and recorded."
+        getAntiCheatNoticeMessage("burst_typing_anomaly", this.activeLocale())
       );
     }
   }
@@ -344,10 +354,11 @@ export class AntiCheatMonitor {
     } else if (this.hiddenSinceMs !== null) {
       const durationMs = Math.max(0, now - this.hiddenSinceMs);
       this.hiddenSinceMs = null;
-      const notice =
-        durationMs < 3000
-          ? "Brief tab switch logged (Zoom/OS notifications are tolerated under 3s)."
-          : `Tab switch (${(durationMs / 1000).toFixed(1)}s) logged for Proctor review.`;
+      const notice = getAntiCheatNoticeMessage(
+        "tab_switch",
+        this.activeLocale(),
+        durationMs / 1000
+      );
       this.enqueue("tab_switch", durationMs, { visibility: "returned" }, notice);
     }
   };
@@ -366,10 +377,11 @@ export class AntiCheatMonitor {
     this.blurredSinceMs = null;
     if (durationMs < 250) return;
 
-    const notice =
-      durationMs < 3000
-        ? "Brief window focus loss noted (Zoom/OS popups under 3s carry minimal impact)."
-        : `Window focus loss (${(durationMs / 1000).toFixed(1)}s) recorded.`;
+    const notice = getAntiCheatNoticeMessage(
+      "window_blur",
+      this.activeLocale(),
+      durationMs / 1000
+    );
     this.enqueue("window_blur", durationMs, { source: "window_focus" }, notice);
   };
 
@@ -383,7 +395,7 @@ export class AntiCheatMonitor {
       this.options.onNotice?.({
         eventType: "fullscreen_exit",
         severity: "low",
-        message: "Fullscreen exited. Re-enter Fullscreen to continue uninterrupted.",
+        message: getAntiCheatNoticeMessage("fullscreen_exit", this.activeLocale()),
         atMs: now,
       });
     } else if (isFs && this.fullscreenExitedSinceMs !== null) {
@@ -400,7 +412,7 @@ export class AntiCheatMonitor {
       "paste_attempt",
       0,
       { targetTag: (e.target as HTMLElement | null)?.tagName ?? "UNKNOWN" },
-      "Clipboard paste is disabled in the Arena."
+      getAntiCheatNoticeMessage("paste_attempt", this.activeLocale())
     );
   };
 
@@ -414,7 +426,7 @@ export class AntiCheatMonitor {
       "drop_attempt",
       0,
       { targetTag: (e.target as HTMLElement | null)?.tagName ?? "UNKNOWN" },
-      "Drag-and-drop input is disabled in the Arena."
+      getAntiCheatNoticeMessage("drop_attempt", this.activeLocale())
     );
   };
 
@@ -441,7 +453,7 @@ export class AntiCheatMonitor {
       "copy_attempt",
       0,
       { length: selectionText.length },
-      "Copying exam content is restricted."
+      getAntiCheatNoticeMessage("copy_attempt", this.activeLocale())
     );
   };
 
@@ -460,7 +472,7 @@ export class AntiCheatMonitor {
         "devtools_or_shortcut",
         0,
         { key: e.key, ctrl: e.ctrlKey, shift: e.shiftKey, meta: e.metaKey },
-        "Developer Tools and page shortcuts are restricted during the exam."
+        getAntiCheatNoticeMessage("devtools_or_shortcut", this.activeLocale())
       );
     }
   };

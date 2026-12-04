@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 import type { ChoiceId } from "@/lib/seed/default-questions";
 import type { ClientStage3QuestionPayload } from "@/lib/trial/variants";
 
@@ -73,6 +74,7 @@ export function Stage3DebugView({
   onSubmitExam,
   isSubmitting,
 }: Stage3DebugViewProps) {
+  const { t } = useLocale();
   const [activeIndex, setActiveIndex] = useState(0);
   const [running, setRunning] = useState(false);
   const [runResults, setRunResults] = useState<
@@ -144,7 +146,10 @@ export function Stage3DebugView({
   if (!question) {
     return (
       <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        No active questions configured for Stage 3.
+        {t(
+          "Belum ada soal aktif yang dikonfigurasi untuk Tahap 3.",
+          "No active questions configured for Stage 3."
+        )}
       </div>
     );
   }
@@ -188,7 +193,10 @@ export function Stage3DebugView({
           passedTests: 0,
           totalTests: question.sampleTests.length,
           results: [],
-          error: `Execution terminated after ${WORKER_TIMEOUT_MS}ms timeout (check for infinite loops).`,
+          error: t(
+            `Eksekusi dihentikan setelah timeout ${WORKER_TIMEOUT_MS}ms (periksa potensi infinite loop).`,
+            `Execution terminated after ${WORKER_TIMEOUT_MS}ms timeout (check for infinite loops).`
+          ),
         },
       }));
     }, WORKER_TIMEOUT_MS);
@@ -218,7 +226,7 @@ export function Stage3DebugView({
           passedTests: 0,
           totalTests: question.sampleTests.length,
           results: [],
-          error: err.message || "Worker runtime error",
+          error: err.message || t("Kesalahan runtime Worker", "Worker runtime error"),
         },
       }));
     };
@@ -303,7 +311,10 @@ export function Stage3DebugView({
         </div>
 
         <div className="font-mono text-xs text-[var(--text-secondary)]">
-          Isolated Web Worker · {WORKER_TIMEOUT_MS}ms Timeout · +45s Defense
+          {t(
+            `Web Worker Terisolasi · Timeout ${WORKER_TIMEOUT_MS}ms · +45 dtk Defense`,
+            `Isolated Web Worker · ${WORKER_TIMEOUT_MS}ms Timeout · +45s Defense`
+          )}
         </div>
       </div>
 
@@ -315,14 +326,17 @@ export function Stage3DebugView({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="font-mono text-xs text-[var(--status-warn)]">
-                  STAGE 03 · TASK {safeIndex + 1} OF {questions.length}
+                  {t(
+                    `TAHAP 03 · TUGAS ${safeIndex + 1} DARI ${questions.length}`,
+                    `STAGE 03 · TASK ${safeIndex + 1} OF ${questions.length}`
+                  )}
                 </div>
                 <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
                   {question.title}
                 </h2>
               </div>
               <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-secondary)]">
-                {question.debuggingPoints}+{question.defensePoints} pts
+                {question.debuggingPoints}+{question.defensePoints} {t("poin", "pts")}
               </span>
             </div>
 
@@ -332,13 +346,16 @@ export function Stage3DebugView({
 
             <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 space-y-1 text-xs">
               <div className="font-mono uppercase tracking-wider text-[var(--text-muted)]">
-                Entry Function
+                {t("Fungsi Utama (Entry Function)", "Entry Function")}
               </div>
               <div className="font-mono text-[var(--accent-focus)]">
                 {question.entryFunctionName}(...)
               </div>
               <p className="text-[11px] text-[var(--text-muted)] pt-1">
-                Submit &amp; lock your code fix to unlock the 45-second text-only Rapid Code Defense ({question.defensePoints} pts).
+                {t(
+                  `Kirim & kunci perbaikan kode Anda untuk membuka Rapid Code Defense khusus teks selama 45 detik (${question.defensePoints} poin).`,
+                  `Submit & lock your code fix to unlock the 45-second text-only Rapid Code Defense (${question.defensePoints} pts).`
+                )}
               </p>
             </div>
           </div>
@@ -346,7 +363,7 @@ export function Stage3DebugView({
           {/* Sample test runner results */}
           <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2 font-mono text-xs text-[var(--text-secondary)]">
-              <span>Sample Test Cases</span>
+              <span>{t("Contoh Kasus Uji", "Sample Test Cases")}</span>
               {currentRun && (
                 <span
                   className={
@@ -357,7 +374,7 @@ export function Stage3DebugView({
                         : "text-[var(--status-warn)]"
                   }
                 >
-                  {currentRun.passedTests}/{currentRun.totalTests} passed
+                  {currentRun.passedTests}/{currentRun.totalTests} {t("lulus", "passed")}
                 </span>
               )}
             </div>
@@ -384,16 +401,18 @@ export function Stage3DebugView({
                         resItem.passed ? (
                           <span className="inline-flex items-center gap-1 text-[var(--status-clean)]">
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            PASS
+                            {t("LULUS", "PASS")}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[var(--status-danger)]">
                             <XCircle className="h-3.5 w-3.5" />
-                            FAIL
+                            {t("GAGAL", "FAIL")}
                           </span>
                         )
                       ) : (
-                        <span className="text-[var(--text-muted)]">NOT RUN</span>
+                        <span className="text-[var(--text-muted)]">
+                          {t("BELUM DIUJI", "NOT RUN")}
+                        </span>
                       )}
                     </div>
                     <div className="text-[11px] text-[var(--text-secondary)]">
@@ -421,11 +440,16 @@ export function Stage3DebugView({
           <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2.5">
               <div className="flex items-center gap-2 font-mono text-xs text-[var(--text-secondary)]">
-                <span>JAVASCRIPT PURE LOGIC SANDBOX</span>
+                <span>
+                  {t(
+                    "SANDBOX LOGIKA MURNI JAVASCRIPT",
+                    "JAVASCRIPT PURE LOGIC SANDBOX"
+                  )}
+                </span>
                 {isCodeLocked && (
                   <span className="inline-flex items-center gap-1 rounded border border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 px-2 py-0.5 text-[11px] text-[var(--status-warn)]">
                     <Lock className="h-3 w-3" />
-                    CODE LOCKED
+                    {t("KODE TERKUNCI", "CODE LOCKED")}
                   </span>
                 )}
               </div>
@@ -440,7 +464,7 @@ export function Stage3DebugView({
                     }
                     className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
-                    Reset Buggy Code
+                    {t("Reset Kode Buggy", "Reset Buggy Code")}
                   </button>
                 )}
                 <button
@@ -451,7 +475,12 @@ export function Stage3DebugView({
                 >
                   <Play className="h-3 w-3" />
                   <span>
-                    {running ? "Running Worker..." : "Run Sample Tests (Ctrl+Enter)"}
+                    {running
+                      ? t("Menjalankan Worker...", "Running Worker...")
+                      : t(
+                          "Jalankan Uji Contoh (Ctrl+Enter)",
+                          "Run Sample Tests (Ctrl+Enter)"
+                        )}
                   </span>
                 </button>
               </div>
@@ -484,16 +513,23 @@ export function Stage3DebugView({
               {isDefenseLocked ? (
                 <span className="inline-flex items-center gap-1.5 font-mono text-[var(--status-clean)]">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  Defense recorded: Option {defenseByQuestion[question.id] ?? "None"}
+                  {t("Defense tersimpan: Opsi", "Defense recorded: Option")}{" "}
+                  {defenseByQuestion[question.id] ?? t("Kosong", "None")}
                 </span>
               ) : isCodeLocked ? (
                 <span className="inline-flex items-center gap-1.5 font-mono text-[var(--status-warn)]">
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  Code locked. Complete Rapid Code Defense.
+                  {t(
+                    "Kode terkunci. Selesaikan Rapid Code Defense.",
+                    "Code locked. Complete Rapid Code Defense."
+                  )}
                 </span>
               ) : (
                 <span>
-                  Lock your fix for Task {safeIndex + 1} to answer its 45s Rapid Code Defense.
+                  {t(
+                    `Kunci perbaikan Tugas ${safeIndex + 1} untuk menjawab Rapid Code Defense 45 detik.`,
+                    `Lock your fix for Task ${safeIndex + 1} to answer its 45s Rapid Code Defense.`
+                  )}
                 </span>
               )}
             </div>
@@ -508,10 +544,13 @@ export function Stage3DebugView({
                 <Lock className="h-3.5 w-3.5" />
                 <span>
                   {lockingQuestionId === question.id
-                    ? "Locking Code..."
+                    ? t("Mengunci Kode...", "Locking Code...")
                     : isCodeLocked
-                      ? "Open 45s Code Defense"
-                      : "Lock Code & Start 45s Defense"}
+                      ? t("Buka Code Defense 45 dtk", "Open 45s Code Defense")
+                      : t(
+                          "Kunci Kode & Mulai Defense 45 dtk",
+                          "Lock Code & Start 45s Defense"
+                        )}
                 </span>
               </button>
             )}
@@ -526,7 +565,7 @@ export function Stage3DebugView({
                 onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
-                Previous
+                {t("Sebelumnya", "Previous")}
               </button>
               <button
                 type="button"
@@ -536,7 +575,7 @@ export function Stage3DebugView({
                 }
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
-                Next
+                {t("Berikutnya", "Next")}
               </button>
             </div>
 
@@ -547,7 +586,7 @@ export function Stage3DebugView({
               className="inline-flex items-center gap-2 rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Submit Final Examination</span>
+              <span>{t("Kirim Ujian Akhir", "Submit Final Examination")}</span>
             </button>
           </div>
         </div>
@@ -560,7 +599,10 @@ export function Stage3DebugView({
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
               <div>
                 <div className="font-mono text-xs uppercase tracking-wider text-[var(--status-warn)]">
-                  Rapid Code Defense · Text Only
+                  {t(
+                    "Rapid Code Defense · Khusus Teks",
+                    "Rapid Code Defense · Text Only"
+                  )}
                 </div>
                 <h3 className="text-base font-semibold text-[var(--text-primary)]">
                   {defenseModalQuestion.title}
@@ -574,7 +616,10 @@ export function Stage3DebugView({
                 }`}
               >
                 <Clock className="h-3.5 w-3.5" />
-                <span>{defenseSecondsLeft}s</span>
+                <span>
+                  {defenseSecondsLeft}
+                  {t(" dtk", "s")}
+                </span>
               </div>
             </div>
 
@@ -616,7 +661,10 @@ export function Stage3DebugView({
 
             <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-3">
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                Auto-submits when 45s expires.
+                {t(
+                  "Terkirim otomatis saat 45 detik habis.",
+                  "Auto-submits when 45s expires."
+                )}
               </span>
               <button
                 type="button"
@@ -628,7 +676,7 @@ export function Stage3DebugView({
                 }}
                 className="rounded bg-[var(--status-clean)] px-4 py-1.5 text-xs font-semibold text-[#05130D] hover:opacity-90"
               >
-                Confirm Defense Answer
+                {t("Konfirmasi Jawaban Defense", "Confirm Defense Answer")}
               </button>
             </div>
           </div>
@@ -643,10 +691,13 @@ export function Stage3DebugView({
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--status-warn)]" />
               <div className="space-y-2">
                 <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                  Submit Final Examination?
+                  {t("Kirim Ujian Akhir?", "Submit Final Examination?")}
                 </h3>
                 <p className="text-sm text-[var(--text-secondary)]">
-                  Your code across all tasks will be graded against hidden test suites on the server.
+                  {t(
+                    "Kode Anda di semua tugas akan dinilai otomatis terhadap hidden test suite di server.",
+                    "Your code across all tasks will be graded against hidden test suites on the server."
+                  )}
                 </p>
                 <div className="space-y-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 font-mono text-xs">
                   {questions.map((q, idx) => (
@@ -656,9 +707,14 @@ export function Stage3DebugView({
                     >
                       <span>Debug {idx + 1}</span>
                       <span>
-                        Code:{" "}
-                        {codeLockedByQuestion[q.id] ? "Locked" : "Drafted"} · Defense:{" "}
-                        {defenseByQuestion[q.id] ? "Answered" : "Skipped"}
+                        {t("Kode:", "Code:")}{" "}
+                        {codeLockedByQuestion[q.id]
+                          ? t("Terkunci", "Locked")
+                          : t("Draf", "Drafted")}{" "}
+                        · Defense:{" "}
+                        {defenseByQuestion[q.id]
+                          ? t("Dijawab", "Answered")
+                          : t("Dilewati", "Skipped")}
                       </span>
                     </div>
                   ))}
@@ -673,7 +729,7 @@ export function Stage3DebugView({
                 onClick={() => setConfirmSubmitOpen(false)}
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
-                Back to Arena
+                {t("Kembali ke Arena", "Back to Arena")}
               </button>
               <button
                 type="button"
@@ -684,7 +740,9 @@ export function Stage3DebugView({
                 }}
                 className="rounded bg-[var(--status-clean)] px-4 py-1.5 text-xs font-semibold text-[#05130D] disabled:opacity-50"
               >
-                {isSubmitting ? "Submitting..." : "Confirm Final Submit"}
+                {isSubmitting
+                  ? t("Mengirim...", "Submitting...")
+                  : t("Konfirmasi Kirim Akhir", "Confirm Final Submit")}
               </button>
             </div>
           </div>

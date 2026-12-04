@@ -15,6 +15,9 @@ import {
 import { Stage1View } from "@/components/arena/Stage1View";
 import { Stage2SqlView } from "@/components/arena/Stage2SqlView";
 import { Stage3DebugView } from "@/components/arena/Stage3DebugView";
+import { LanguageToggle } from "@/components/i18n/LanguageToggle";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import { pickText } from "@/lib/i18n";
 import {
   AntiCheatMonitor,
   type AntiCheatBannerNotice,
@@ -111,6 +114,12 @@ function saveReplaySeqIndex(
 
 export default function ArenaPage() {
   const router = useRouter();
+  const { locale, t } = useLocale();
+  const localeRef = useRef(locale);
+
+  useEffect(() => {
+    localeRef.current = locale;
+  }, [locale]);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -329,10 +338,7 @@ export default function ArenaPage() {
 
   const lockFrozenScreen = useCallback((reason?: string | null) => {
     frozenRef.current = true;
-    setFrozenReason(
-      reason ||
-        "Your examination session has been frozen by the Proctor. Please check in on Zoom."
-    );
+    setFrozenReason(reason || "__DEFAULT_FROZEN__");
     antiCheatRef.current?.detach();
   }, []);
 
@@ -580,7 +586,12 @@ export default function ArenaPage() {
         }
 
         const errorMsg =
-          data.error || "Unable to submit exam. Please click Submit again.";
+          data.error ||
+          pickText(
+            localeRef.current,
+            "Gagal mengirim ujian. Silakan klik Kirim lagi.",
+            "Unable to submit exam. Please click Submit again."
+          );
         finalSubmitTriggeredRef.current = false;
         setAutoSubmitting(false);
         setNotice({
@@ -612,7 +623,13 @@ export default function ArenaPage() {
         }
 
         if (!statusRes.ok) {
-          setLoadError("Failed to load examination status.");
+          setLoadError(
+            pickText(
+              localeRef.current,
+              "Gagal memuat status ujian.",
+              "Failed to load examination status."
+            )
+          );
           setLoading(false);
           return;
         }
@@ -657,7 +674,11 @@ export default function ArenaPage() {
           if (!outcome.ok && !cancelled && !frozenRef.current) {
             setLoadError(
               outcome.error ||
-                "This examination batch has ended and the submission window has closed."
+                pickText(
+                  localeRef.current,
+                  "Batch ujian ini telah berakhir dan waktu pengiriman sudah ditutup.",
+                  "This examination batch has ended and the submission window has closed."
+                )
             );
           }
           return;
@@ -686,7 +707,14 @@ export default function ArenaPage() {
             router.replace("/submitted");
             return;
           }
-          setLoadError(err.error || "Unable to open active stage.");
+          setLoadError(
+            err.error ||
+              pickText(
+                localeRef.current,
+                "Tidak dapat membuka tahap ujian yang aktif.",
+                "Unable to open active stage."
+              )
+          );
           setLoading(false);
           return;
         }
@@ -697,7 +725,13 @@ export default function ArenaPage() {
         setLoading(false);
       } catch {
         if (!cancelled) {
-          setLoadError("Network error while initializing Arena.");
+          setLoadError(
+            pickText(
+              localeRef.current,
+              "Gangguan jaringan saat memuat Arena.",
+              "Network error while initializing Arena."
+            )
+          );
           setLoading(false);
         }
       }
@@ -719,6 +753,7 @@ export default function ArenaPage() {
     const monitor = new AntiCheatMonitor({
       enabled: true,
       highSeverityDebounceMs: 2000,
+      getLocale: () => localeRef.current,
       onHighSeverityFlush: () => {
         void syncNow(false);
       },
@@ -854,7 +889,13 @@ export default function ArenaPage() {
           setNotice({
             eventType: "window_blur",
             severity: "medium",
-            message: data.error || "Could not lock stage. Please retry.",
+            message:
+              data.error ||
+              pickText(
+                localeRef.current,
+                "Tidak dapat mengunci tahap. Silakan coba lagi.",
+                "Could not lock stage. Please retry."
+              ),
             atMs: Date.now(),
           });
           return;
@@ -885,7 +926,7 @@ export default function ArenaPage() {
       <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
         <div className="flex items-center gap-3 font-mono text-sm text-[var(--text-secondary)]">
           <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-focus)]" />
-          <span>Initializing Dark Arena...</span>
+          <span>{t("Menyiapkan Dark Arena...", "Initializing Dark Arena...")}</span>
         </div>
       </main>
     );
@@ -895,17 +936,25 @@ export default function ArenaPage() {
     return (
       <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
         <div className="w-full max-w-lg rounded-md border border-[var(--status-danger)]/60 bg-[var(--bg-surface)] p-6 space-y-4">
-          <div className="flex items-center gap-3 text-[var(--status-danger)]">
-            <ShieldAlert className="h-6 w-6 shrink-0" />
-            <h1 className="text-lg font-semibold">
-              Examination Locked &mdash; Session Frozen
-            </h1>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 text-[var(--status-danger)]">
+              <ShieldAlert className="h-6 w-6 shrink-0" />
+              <h1 className="text-lg font-semibold">
+                {t("Ujian Terkunci — Sesi Dibekukan", "Examination Locked — Session Frozen")}
+              </h1>
+            </div>
+            <LanguageToggle />
           </div>
           <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-            {frozenReason}
+            {frozenReason === "__DEFAULT_FROZEN__"
+              ? t(
+                  "Sesi ujian Anda telah dibekukan oleh Proctor. Silakan lapor di ruang Zoom.",
+                  "Your examination session has been frozen by the Proctor. Please check in on Zoom."
+                )
+              : frozenReason}
           </p>
           <div className="rounded border border-[var(--border-hairline)] bg-[#090B0E] p-3 font-mono text-xs text-[var(--text-muted)]">
-            Candidate: {participantName} · Access suspended by Proctor.
+            {t("Peserta", "Candidate")}: {participantName} · {t("Akses ditangguhkan oleh Proctor.", "Access suspended by Proctor.")}
           </div>
         </div>
       </main>
@@ -916,16 +965,19 @@ export default function ArenaPage() {
     return (
       <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
-          <h1 className="text-base font-semibold text-[var(--status-danger)]">
-            Arena Unavailable
-          </h1>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-base font-semibold text-[var(--status-danger)]">
+              {t("Arena Tidak Tersedia", "Arena Unavailable")}
+            </h1>
+            <LanguageToggle />
+          </div>
           <p className="text-sm text-[var(--text-secondary)]">{loadError}</p>
           <button
             type="button"
             onClick={() => router.replace("/join")}
             className="rounded bg-[var(--bg-elevated)] border border-[var(--border-hairline)] px-4 py-2 text-xs font-medium text-[var(--text-primary)]"
           >
-            Return to Entry
+            {t("Kembali ke Halaman Masuk", "Return to Entry")}
           </button>
         </div>
       </main>
@@ -961,14 +1013,14 @@ export default function ArenaPage() {
 
           {/* Monotonic Stage Stepper */}
           <nav
-            aria-label="Examination Stages"
+            aria-label={t("Tahapan Ujian", "Examination Stages")}
             className="hidden md:flex items-center gap-2 font-mono text-xs"
           >
             {(
               [
-                { num: 1, label: "1. Canvas & Logic" },
-                { num: 2, label: "2. Clinic SQL" },
-                { num: 3, label: "3. JS Debug & Defense" },
+                { num: 1, label: t("1. Kanvas & Logika", "1. Canvas & Logic") },
+                { num: 2, label: t("2. Query SQL Klinik", "2. Clinic SQL") },
+                { num: 3, label: t("3. Debug JS & Defense", "3. JS Debug & Defense") },
               ] as const
             ).map((s) => {
               const isCurrent = currentStage === s.num;
@@ -995,11 +1047,11 @@ export default function ArenaPage() {
             })}
           </nav>
 
-          {/* Sync, Fullscreen, Authoritative Countdown */}
+          {/* Sync, Fullscreen, Language, Authoritative Countdown */}
           <div className="flex items-center gap-2.5">
             <span
               className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]"
-              title="Telemetry & Draft Sync"
+              title={t("Sinkronisasi Telemetri & Draf", "Telemetry & Draft Sync")}
             >
               <Wifi
                 className={`h-3 w-3 ${
@@ -1012,10 +1064,10 @@ export default function ArenaPage() {
               />
               <span>
                 {syncStatus === "syncing"
-                  ? "Syncing"
+                  ? t("Menyinkronkan", "Syncing")
                   : syncStatus === "error"
-                    ? "Retry Sync"
-                    : "Synced"}
+                    ? t("Coba Lagi", "Retry Sync")
+                    : t("Tersinkron", "Synced")}
               </span>
             </span>
 
@@ -1031,6 +1083,8 @@ export default function ArenaPage() {
                 <span className="hidden sm:inline">Fullscreen</span>
               </button>
             )}
+
+            <LanguageToggle />
 
             <div
               className={`inline-flex items-center gap-1.5 rounded border px-3 py-1 font-mono text-sm font-semibold tabular-nums ${timerColor}`}
@@ -1057,7 +1111,7 @@ export default function ArenaPage() {
               onClick={() => setNotice(null)}
               className="font-mono text-[11px] underline hover:opacity-80"
             >
-              Dismiss
+              {t("Tutup", "Dismiss")}
             </button>
           </div>
         </div>
@@ -1163,10 +1217,13 @@ export default function ArenaPage() {
           <div className="w-full max-w-sm rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center space-y-3">
             <Loader2 className="mx-auto h-6 w-6 animate-spin text-[var(--accent-focus)]" />
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Time Expired &mdash; Submitting Examination
+              {t("Waktu Habis — Mengirim Ujian", "Time Expired — Submitting Examination")}
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Synchronizing your final answers and closing the session...
+              {t(
+                "Menyinkronkan jawaban akhir Anda dan menutup sesi ujian...",
+                "Synchronizing your final answers and closing the session..."
+              )}
             </p>
           </div>
         </div>

@@ -21,6 +21,8 @@ import {
   formatSecondsClock,
   type BatchStatus,
 } from "@/components/admin/admin-utils";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import { getBatchStatusLabel, pickText } from "@/lib/i18n";
 
 interface BatchItem {
   id: number;
@@ -53,6 +55,7 @@ const DURATION_PRESETS = [
  */
 export default function AdminBatchesPage() {
   const router = useRouter();
+  const { locale, t } = useLocale();
   const [batches, setBatches] = useState<BatchItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -79,14 +82,17 @@ export default function AdminBatchesPage() {
       return;
     }
     if (!res.ok || !res.data) {
-      setError(res.error ?? "Failed to load batches");
+      setError(
+        res.error ??
+          pickText(locale, "Gagal memuat daftar batch", "Failed to load batches")
+      );
       setLoading(false);
       return;
     }
     setError(null);
     setBatches(res.data.batches);
     setLoading(false);
-  }, [router]);
+  }, [locale, router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,7 +104,7 @@ export default function AdminBatchesPage() {
         return;
       }
       if (!res.ok || !res.data) {
-        setError(res.error ?? "Failed to load batches");
+        setError(res.error ?? "Gagal memuat daftar batch");
         setLoading(false);
         return;
       }
@@ -113,7 +119,7 @@ export default function AdminBatchesPage() {
   }, [router]);
 
   function openCloneForm(source: BatchItem) {
-    setTitle(`${source.title} (Copy)`);
+    setTitle(`${source.title} (${t("Salinan", "Copy")})`);
     setSubtitle(source.subtitle);
     setSlug("");
     setDurationSeconds(source.durationSeconds);
@@ -161,7 +167,10 @@ export default function AdminBatchesPage() {
       return;
     }
     if (!res.ok || !res.data) {
-      setError(res.error ?? "Failed to create batch");
+      setError(
+        res.error ??
+          pickText(locale, "Gagal membuat batch", "Failed to create batch")
+      );
       return;
     }
 
@@ -172,7 +181,11 @@ export default function AdminBatchesPage() {
     setDurationSeconds(900);
     setCloneFromBatchId("");
     setNotice(
-      `Created "${res.data.batch.title}" with ${res.data.questionsSeeded} questions.`
+      pickText(
+        locale,
+        `Berhasil membuat "${res.data.batch.title}" dengan ${res.data.questionsSeeded} soal.`,
+        `Created "${res.data.batch.title}" with ${res.data.questionsSeeded} questions.`
+      )
     );
     await loadBatches();
   }
@@ -205,12 +218,25 @@ export default function AdminBatchesPage() {
       return;
     }
     if (!res.ok) {
-      setError(res.error ?? "Failed to update batch metadata");
+      setError(
+        res.error ??
+          pickText(
+            locale,
+            "Gagal memperbarui metadata batch",
+            "Failed to update batch metadata"
+          )
+      );
       return;
     }
 
     setEditingBatchId(null);
-    setNotice(`Updated batch #${batch.id} metadata.`);
+    setNotice(
+      pickText(
+        locale,
+        `Metadata batch #${batch.id} berhasil diperbarui.`,
+        `Updated batch #${batch.id} metadata.`
+      )
+    );
     await loadBatches();
   }
 
@@ -222,10 +248,13 @@ export default function AdminBatchesPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-              Examination Batches
+              {t("Daftar Batch Ujian", "Examination Batches")}
             </h1>
             <p className="text-sm text-[var(--text-secondary)]">
-              Create isolated cohorts, configure customizable batch headings, clone question banks, and launch live proctoring.
+              {t(
+                "Buat kelompok seleksi terisolasi, atur judul batch, duplikasi bank soal, dan jalankan pengawasan live.",
+                "Create isolated cohorts, configure customizable batch headings, clone question banks, and launch live proctoring."
+              )}
             </p>
           </div>
 
@@ -236,7 +265,7 @@ export default function AdminBatchesPage() {
               className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Refresh
+              {t("Muat Ulang", "Refresh")}
             </button>
             <button
               type="button"
@@ -249,12 +278,12 @@ export default function AdminBatchesPage() {
               {showCreate ? (
                 <>
                   <X className="h-3.5 w-3.5" />
-                  Close Form
+                  {t("Tutup Form", "Close Form")}
                 </>
               ) : (
                 <>
                   <Plus className="h-3.5 w-3.5" />
-                  New Batch
+                  {t("Batch Baru", "New Batch")}
                 </>
               )}
             </button>
@@ -281,58 +310,67 @@ export default function AdminBatchesPage() {
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 {cloneFromBatchId
-                  ? `Clone Batch #${cloneFromBatchId}`
-                  : "Create New Examination Batch"}
+                  ? t(`Duplikasi Batch #${cloneFromBatchId}`, `Clone Batch #${cloneFromBatchId}`)
+                  : t("Buat Batch Ujian Baru", "Create New Examination Batch")}
               </h2>
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                SEEDS 9 QUESTIONS AUTOMATICALLY
+                {t("ISI 9 SOAL STANDAR OTOMATIS", "SEEDS 9 QUESTIONS AUTOMATICALLY")}
               </span>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  Batch Title *
+                  {t("Judul Batch *", "Batch Title *")}
                 </label>
                 <input
                   type="text"
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Fullstack Cohort — Wave Alpha"
+                  placeholder={t(
+                    "cth. Seleksi Magang Programmer — Gelombang 1",
+                    "e.g. Fullstack Cohort — Wave Alpha"
+                  )}
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  Batch Subtitle
+                  {t("Subjudul Batch", "Batch Subtitle")}
                 </label>
                 <input
                   type="text"
                   value={subtitle}
                   onChange={(e) => setSubtitle(e.target.value)}
-                  placeholder="e.g. Technical Screening Arena — 15m Timed"
+                  placeholder={t(
+                    "cth. Arena Seleksi Teknis — Durasi 15 Menit",
+                    "e.g. Technical Screening Arena — 15m Timed"
+                  )}
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  Custom Slug (optional)
+                  {t("Slug Kustom (opsional)", "Custom Slug (optional)")}
                 </label>
                 <input
                   type="text"
                   value={slug}
                   onChange={(e) => setSlug(e.target.value)}
-                  placeholder="auto-generated if blank (letters, numbers, hyphens)"
+                  placeholder={t(
+                    "dibuat otomatis jika kosong (huruf, angka, tanda hubung)",
+                    "auto-generated if blank (letters, numbers, hyphens)"
+                  )}
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  Duration (seconds)
+                  {t("Durasi (detik)", "Duration (seconds)")}
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
@@ -363,7 +401,7 @@ export default function AdminBatchesPage() {
 
             <div className="space-y-1.5">
               <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                Question Bank Source
+                {t("Sumber Bank Soal", "Question Bank Source")}
               </label>
               <select
                 value={cloneFromBatchId}
@@ -371,11 +409,15 @@ export default function AdminBatchesPage() {
                 className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
               >
                 <option value="">
-                  Canonical 9-Question Default Bank (5 MC · 2 SQL · 2 JS Debug)
+                  {t(
+                    "Bank Standar 9 Soal (5 Pilihan Ganda · 2 Query SQL · 2 Debug JS)",
+                    "Canonical 9-Question Default Bank (5 MC · 2 SQL · 2 JS Debug)"
+                  )}
                 </option>
                 {batches.map((b) => (
                   <option key={b.id} value={String(b.id)}>
-                    Clone questions from #{b.id} — {b.title} ({b.questionCount} questions)
+                    {t("Salin soal dari", "Clone questions from")} #{b.id} — {b.title} (
+                    {b.questionCount} {t("soal", "questions")})
                   </option>
                 ))}
               </select>
@@ -387,14 +429,16 @@ export default function AdminBatchesPage() {
                 onClick={() => setShowCreate(false)}
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
-                Cancel
+                {t("Batal", "Cancel")}
               </button>
               <button
                 type="submit"
                 disabled={creating || !title.trim()}
                 className="rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] hover:opacity-90 disabled:opacity-50"
               >
-                {creating ? "Creating Batch..." : "Create Batch"}
+                {creating
+                  ? t("Membuat Batch...", "Creating Batch...")
+                  : t("Buat Batch", "Create Batch")}
               </button>
             </div>
           </form>
@@ -402,12 +446,12 @@ export default function AdminBatchesPage() {
 
         {loading ? (
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center font-mono text-xs text-[var(--text-secondary)]">
-            Loading examination batches...
+            {t("Memuat daftar batch ujian...", "Loading examination batches...")}
           </div>
         ) : batches.length === 0 ? (
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-center space-y-3">
             <p className="text-sm text-[var(--text-secondary)]">
-              No examination batches created yet.
+              {t("Belum ada batch ujian yang dibuat.", "No examination batches created yet.")}
             </p>
             <button
               type="button"
@@ -415,7 +459,7 @@ export default function AdminBatchesPage() {
               className="inline-flex items-center gap-1.5 rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D]"
             >
               <Plus className="h-3.5 w-3.5" />
-              Create First Batch
+              {t("Buat Batch Pertama", "Create First Batch")}
             </button>
           </div>
         ) : (
@@ -436,14 +480,14 @@ export default function AdminBatchesPage() {
                           type="text"
                           value={editTitle}
                           onChange={(e) => setEditTitle(e.target.value)}
-                          placeholder="Batch Title"
+                          placeholder={t("Judul Batch", "Batch Title")}
                           className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
                         />
                         <input
                           type="text"
                           value={editSubtitle}
                           onChange={(e) => setEditSubtitle(e.target.value)}
-                          placeholder="Batch Subtitle"
+                          placeholder={t("Subjudul Batch", "Batch Subtitle")}
                           className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
                         />
                         <input
@@ -462,7 +506,7 @@ export default function AdminBatchesPage() {
                           onClick={() => setEditingBatchId(null)}
                           className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
                         >
-                          Cancel
+                          {t("Batal", "Cancel")}
                         </button>
                         <button
                           type="button"
@@ -470,7 +514,9 @@ export default function AdminBatchesPage() {
                           onClick={() => void handleSaveMeta(batch)}
                           className="rounded bg-[var(--accent-focus)] px-3 py-1.5 text-xs font-semibold text-[#06131A] disabled:opacity-50"
                         >
-                          {savingEdit ? "Saving..." : "Save Metadata"}
+                          {savingEdit
+                            ? t("Menyimpan...", "Saving...")
+                            : t("Simpan Metadata", "Save Metadata")}
                         </button>
                       </div>
                     </div>
@@ -487,7 +533,7 @@ export default function AdminBatchesPage() {
                           <span
                             className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider ${statusMeta.badgeClass}`}
                           >
-                            {statusMeta.label}
+                            {getBatchStatusLabel(batch.status, locale)}
                           </span>
                         </div>
 
@@ -500,18 +546,22 @@ export default function AdminBatchesPage() {
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 font-mono text-[11px] text-[var(--text-muted)]">
                           <span>slug: {batch.slug}</span>
                           <span>
-                            duration: {formatSecondsClock(batch.durationSeconds)} (
-                            {batch.durationSeconds}s)
+                            {t("durasi:", "duration:")}{" "}
+                            {formatSecondsClock(batch.durationSeconds)} (
+                            {batch.durationSeconds}
+                            {t(" dtk", "s")})
                           </span>
                           <span>
-                            candidates: {batch.participantCount} total ·{" "}
-                            {batch.joinedCount} joined · {batch.submittedCount} submitted
+                            {t("peserta:", "candidates:")} {batch.participantCount} total ·{" "}
+                            {batch.joinedCount} {t("masuk", "joined")} ·{" "}
+                            {batch.submittedCount} {t("terkirim", "submitted")}
                             {batch.frozenCount > 0
-                              ? ` · ${batch.frozenCount} frozen`
+                              ? ` · ${batch.frozenCount} ${t("dibekukan", "frozen")}`
                               : ""}
                           </span>
                           <span>
-                            questions: {batch.activeQuestionCount}/{batch.questionCount} active
+                            {t("soal:", "questions:")} {batch.activeQuestionCount}/
+                            {batch.questionCount} {t("aktif", "active")}
                           </span>
                         </div>
                       </div>
@@ -522,47 +572,53 @@ export default function AdminBatchesPage() {
                           className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-focus)]/50"
                         >
                           <Users className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
-                          Participants
+                          {t("Peserta", "Participants")}
                         </Link>
                         <Link
                           href={`/admin/batches/${batch.id}/questions`}
                           className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-focus)]/50"
                         >
                           <FileCode2 className="h-3.5 w-3.5 text-[var(--status-warn)]" />
-                          Questions
+                          {t("Soal", "Questions")}
                         </Link>
                         <Link
                           href={`/admin/batches/${batch.id}/live`}
                           className="inline-flex items-center gap-1.5 rounded border border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 px-3 py-1.5 text-xs font-semibold text-[var(--status-clean)] transition-opacity hover:opacity-90"
                         >
                           <Activity className="h-3.5 w-3.5" />
-                          Live Room
+                          {t("Ruang Live", "Live Room")}
                         </Link>
                         <Link
                           href={`/admin/batches/${batch.id}/results`}
                           className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-focus)]/50"
                         >
                           <Award className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                          Results
+                          {t("Hasil", "Results")}
                         </Link>
 
                         <button
                           type="button"
                           onClick={() => startEditingBatch(batch)}
-                          title="Edit batch title, subtitle, or duration"
+                          title={t(
+                            "Ubah judul, subjudul, atau durasi batch",
+                            "Edit batch title, subtitle, or duration"
+                          )}
                           className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
-                          Edit
+                          {t("Ubah", "Edit")}
                         </button>
                         <button
                           type="button"
                           onClick={() => openCloneForm(batch)}
-                          title="Clone this batch's question bank"
+                          title={t(
+                            "Duplikasi bank soal dari batch ini",
+                            "Clone this batch's question bank"
+                          )}
                           className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         >
                           <Copy className="h-3.5 w-3.5" />
-                          Clone
+                          {t("Duplikasi", "Clone")}
                         </button>
                       </div>
                     </div>

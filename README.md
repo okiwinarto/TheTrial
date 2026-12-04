@@ -1,6 +1,6 @@
-# The Trial (`v1.0.0`)
+# The Trial (`v1.1.0`)
 
-A 15-minute (`900s`) anti-AI technical screening platform designed for up to 100 concurrent participants on Hostinger Node.js (`standalone`) and local MySQL (`127.0.0.1:3306`).
+A 15-minute (`900s`) anti-AI technical screening platform in **Bahasa Indonesia (default) + live `ID / EN` toggle**, designed for up to 100 concurrent participants on Hostinger Node.js (`standalone`) and local MySQL (`127.0.0.1:3306`).
 
 ## Format (100 Points Total)
 

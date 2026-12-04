@@ -11,6 +11,8 @@ import {
   type BatchStatus,
   type VariantParamDraft,
 } from "@/components/admin/admin-utils";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import { pickText } from "@/lib/i18n";
 import type {
   ChoiceId,
   QuestionConfig,
@@ -40,19 +42,25 @@ interface QuestionItem {
 
 const CHOICE_IDS: ChoiceId[] = ["A", "B", "C", "D"];
 
-const STAGE_LABELS: Record<1 | 2 | 3, { title: string; badgeClass: string }> = {
+const STAGE_LABELS: Record<
+  1 | 2 | 3,
+  { titleId: string; titleEn: string; badgeClass: string }
+> = {
   1: {
-    title: "Stage 1 · Canvas & Logic",
+    titleId: "Tahap 1 · Kanvas & Logika",
+    titleEn: "Stage 1 · Canvas & Logic",
     badgeClass:
       "border-[var(--accent-focus)]/40 bg-[var(--accent-focus)]/10 text-[var(--accent-focus)]",
   },
   2: {
-    title: "Stage 2 · Live Clinic SQL",
+    titleId: "Tahap 2 · Query SQL Klinik Live",
+    titleEn: "Stage 2 · Live Clinic SQL",
     badgeClass:
       "border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 text-[var(--status-clean)]",
   },
   3: {
-    title: "Stage 3 · JS Debug & Defense",
+    titleId: "Tahap 3 · Debug JS & Defense",
+    titleEn: "Stage 3 · JS Debug & Defense",
     badgeClass:
       "border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 text-[var(--status-warn)]",
   },
@@ -71,6 +79,7 @@ function QuestionEditorCard({
   onUnauthorized,
   onSaved,
 }: QuestionEditorCardProps) {
+  const { locale, t } = useLocale();
   const [title, setTitle] = useState(question.title);
   const [promptTemplate, setPromptTemplate] = useState(question.promptTemplate);
   const [points, setPoints] = useState(String(question.points));
@@ -123,7 +132,13 @@ function QuestionEditorCard({
 
     const parsedPoints = Number(points);
     if (!Number.isFinite(parsedPoints) || parsedPoints <= 0) {
-      setError("Points must be greater than 0.");
+      setError(
+        pickText(
+          locale,
+          "Poin harus lebih besar dari 0.",
+          "Points must be greater than 0."
+        )
+      );
       setSaving(false);
       return;
     }
@@ -176,7 +191,10 @@ function QuestionEditorCard({
       return;
     }
     if (!res.ok || !res.data) {
-      setError(res.error ?? "Failed to update question");
+      setError(
+        res.error ??
+          pickText(locale, "Gagal memperbarui soal", "Failed to update question")
+      );
       return;
     }
 
@@ -192,7 +210,7 @@ function QuestionEditorCard({
           <span
             className={`rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${stageMeta.badgeClass}`}
           >
-            {stageMeta.title}
+            {t(stageMeta.titleId, stageMeta.titleEn)}
           </span>
           <span className="font-mono text-xs text-[var(--text-muted)]">
             Q{question.orderIndex} · ID #{question.id}
@@ -200,7 +218,7 @@ function QuestionEditorCard({
           {question.stage !== 1 && (
             <span className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
               <Lock className="h-3 w-3" />
-              Grader Harness Locked
+              {t("Harness Penilai Terkunci", "Grader Harness Locked")}
             </span>
           )}
         </div>
@@ -213,12 +231,12 @@ function QuestionEditorCard({
               onChange={(e) => setIsActive(e.target.checked)}
               className="h-3.5 w-3.5 accent-[var(--status-clean)]"
             />
-            Active in Arena
+            {t("Aktif di Arena", "Active in Arena")}
           </label>
 
           <div className="flex items-center gap-1.5">
             <span className="font-mono text-[11px] text-[var(--text-muted)]">
-              PTS
+              {t("POIN", "PTS")}
             </span>
             <input
               type="number"
@@ -236,7 +254,7 @@ function QuestionEditorCard({
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-1.5">
           <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-            Title
+            {t("Judul Soal", "Title")}
           </label>
           <input
             type="text"
@@ -249,7 +267,7 @@ function QuestionEditorCard({
         {question.stage === 1 && (
           <div className="space-y-1.5">
             <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-              Canvas Language (Stage 1)
+              {t("Bahasa Kanvas (Tahap 1)", "Canvas Language (Stage 1)")}
             </label>
             <select
               value={language}
@@ -268,9 +286,9 @@ function QuestionEditorCard({
 
       <div className="space-y-1.5">
         <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-          Prompt Template (supports{" "}
+          {t("Template Pertanyaan (mendukung interpolasi", "Prompt Template (supports")}{" "}
           <code className="text-[var(--accent-focus)]">{"{{param}}"}</code>{" "}
-          interpolation)
+          {t(")", "interpolation)")}
         </label>
         <textarea
           rows={3}
@@ -284,7 +302,7 @@ function QuestionEditorCard({
         <div className="space-y-4">
           <div className="space-y-1.5">
             <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-              Code Canvas Template
+              {t("Template Kanvas Kode", "Code Canvas Template")}
             </label>
             <textarea
               rows={6}
@@ -298,7 +316,7 @@ function QuestionEditorCard({
             {options.map((opt, idx) => (
               <div key={opt.id} className="space-y-1">
                 <label className="block font-mono text-[11px] text-[var(--text-secondary)]">
-                  Option {opt.id}
+                  {t("Opsi", "Option")} {opt.id}
                 </label>
                 <input
                   type="text"
@@ -322,17 +340,28 @@ function QuestionEditorCard({
         <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-3 text-xs text-[var(--text-secondary)] space-y-1">
           <div className="font-mono text-[11px] text-[var(--text-muted)]">
             {question.stage === 2
-              ? "STAGE 2 SQL CONTRACT: Dataset schema, expected columns, and reference SQL templates are server-locked."
-              : `STAGE 3 JS CONTRACT: Entry "${
-                  question.configJson.stage === 3
-                    ? question.configJson.entryFunctionName
-                    : ""
-                }", hidden unit tests, and defense options are server-locked. Updating points rescales debug/defense split automatically.`}
+              ? t(
+                  "KONTRAK SQL TAHAP 2: Skema dataset, kolom ekspektasi, dan template SQL referensi dikunci di server.",
+                  "STAGE 2 SQL CONTRACT: Dataset schema, expected columns, and reference SQL templates are server-locked."
+                )
+              : t(
+                  `KONTRAK JS TAHAP 3: Fungsi "${
+                    question.configJson.stage === 3
+                      ? question.configJson.entryFunctionName
+                      : ""
+                  }", unit test tersembunyi, dan opsi defense dikunci di server. Mengubah poin akan menskalakan ulang porsi debug/defense secara otomatis.`,
+                  `STAGE 3 JS CONTRACT: Entry "${
+                    question.configJson.stage === 3
+                      ? question.configJson.entryFunctionName
+                      : ""
+                  }", hidden unit tests, and defense options are server-locked. Updating points rescales debug/defense split automatically.`
+                )}
           </div>
           {question.stage === 3 && question.configJson.stage === 3 && (
             <div className="font-mono text-[11px] text-[var(--status-warn)]">
-              Current Split: Debugging {question.configJson.debuggingPoints} pts ·
-              Defense {question.configJson.defensePoints} pts
+              {t("Porsi Saat Ini: Debugging", "Current Split: Debugging")}{" "}
+              {question.configJson.debuggingPoints} {t("poin", "pts")} · Defense{" "}
+              {question.configJson.defensePoints} {t("poin", "pts")}
             </div>
           )}
         </div>
@@ -341,7 +370,8 @@ function QuestionEditorCard({
       {variantDrafts.length > 0 && (
         <div className="space-y-2">
           <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-            Parameterized Variant Seed Pool ({variantDrafts.length} variants)
+            {t("Pool Seed Varian Terparameter", "Parameterized Variant Seed Pool")} (
+            {variantDrafts.length} {t("varian", "variants")})
           </div>
           <div className="space-y-2">
             {variantDrafts.map((paramsRow, vIdx) => {
@@ -382,7 +412,7 @@ function QuestionEditorCard({
                   {question.stage === 1 && (
                     <label className="ml-auto flex items-center gap-1.5 text-xs">
                       <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                        Answer:
+                        {t("Jawaban:", "Answer:")}
                       </span>
                       <select
                         value={answerOptions[vIdx] ?? "A"}
@@ -420,7 +450,7 @@ function QuestionEditorCard({
         {savedNotice && (
           <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--status-clean)]">
             <Check className="h-3.5 w-3.5" />
-            Saved
+            {t("Tersimpan", "Saved")}
           </span>
         )}
         <button
@@ -430,7 +460,7 @@ function QuestionEditorCard({
           className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-focus)] px-4 py-1.5 text-xs font-semibold text-[#06131A] transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5" />
-          {saving ? "Saving..." : "Save Question"}
+          {saving ? t("Menyimpan...", "Saving...") : t("Simpan Soal", "Save Question")}
         </button>
       </div>
     </article>
@@ -443,6 +473,7 @@ function QuestionEditorCard({
 export default function AdminBatchQuestionsPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { locale, t } = useLocale();
   const batchId = params.id;
 
   const [batch, setBatch] = useState<BatchInfo | null>(null);
@@ -486,7 +517,7 @@ export default function AdminBatchQuestionsPage() {
         return;
       }
       if (!res.ok || !res.data) {
-        setError(res.error ?? "Failed to load questions");
+        setError(res.error ?? "Gagal memuat daftar soal");
         setLoading(false);
         return;
       }
@@ -514,12 +545,20 @@ export default function AdminBatchQuestionsPage() {
     setCreateError(null);
     const pts = Number(newPoints);
     if (!Number.isFinite(pts) || pts <= 0) {
-      setCreateError("Points must be greater than 0.");
+      setCreateError(
+        pickText(locale, "Poin harus lebih besar dari 0.", "Points must be greater than 0.")
+      );
       return;
     }
 
     if (newOptions.some((o) => !o.labelTemplate.trim())) {
-      setCreateError("All four options (A, B, C, D) must be filled.");
+      setCreateError(
+        pickText(
+          locale,
+          "Keempat opsi (A, B, C, D) wajib diisi.",
+          "All four options (A, B, C, D) must be filled."
+        )
+      );
       return;
     }
 
@@ -566,7 +605,14 @@ export default function AdminBatchQuestionsPage() {
       return;
     }
     if (!res.ok || !res.data) {
-      setCreateError(res.error ?? "Failed to create Stage 1 question");
+      setCreateError(
+        res.error ??
+          pickText(
+            locale,
+            "Gagal membuat soal Tahap 1",
+            "Failed to create Stage 1 question"
+          )
+      );
       return;
     }
 
@@ -596,10 +642,13 @@ export default function AdminBatchQuestionsPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
-              Parameterized Question Bank
+              {t("Bank Soal Terparameter", "Parameterized Question Bank")}
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Tune variant seed ranges, prompts, point weights, and active flags, or add custom Stage 1 Canvas MC challenges.
+              {t(
+                "Atur rentang seed varian, prompt, bobot poin, status aktif, atau tambah soal Pilihan Ganda Kanvas Tahap 1.",
+                "Tune variant seed ranges, prompts, point weights, and active flags, or add custom Stage 1 Canvas MC challenges."
+              )}
             </p>
           </div>
 
@@ -611,12 +660,12 @@ export default function AdminBatchQuestionsPage() {
             {showNewStage1 ? (
               <>
                 <X className="h-3.5 w-3.5" />
-                Close Builder
+                {t("Tutup Pembuat Soal", "Close Builder")}
               </>
             ) : (
               <>
                 <Plus className="h-3.5 w-3.5" />
-                Add Stage 1 MC Question
+                {t("Tambah Soal PG Tahap 1", "Add Stage 1 MC Question")}
               </>
             )}
           </button>
@@ -635,7 +684,10 @@ export default function AdminBatchQuestionsPage() {
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                New Stage 1 Canvas & Logic Question
+                {t(
+                  "Soal Kanvas & Logika Tahap 1 Baru",
+                  "New Stage 1 Canvas & Logic Question"
+                )}
               </h3>
               <span className="font-mono text-[11px] text-[var(--accent-focus)]">
                 MC_BUG_SPOT
@@ -645,20 +697,23 @@ export default function AdminBatchQuestionsPage() {
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1 sm:col-span-1">
                 <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                  Title *
+                  {t("Judul *", "Title *")}
                 </label>
                 <input
                   type="text"
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Off-by-one Discount Guard"
+                  placeholder={t(
+                    "cth. Penjaga Diskon Off-by-one",
+                    "e.g. Off-by-one Discount Guard"
+                  )}
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
               </div>
               <div className="space-y-1">
                 <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                  Language
+                  {t("Bahasa", "Language")}
                 </label>
                 <select
                   value={newLanguage}
@@ -676,7 +731,7 @@ export default function AdminBatchQuestionsPage() {
               </div>
               <div className="space-y-1">
                 <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                  Points
+                  {t("Poin", "Points")}
                 </label>
                 <input
                   type="number"
@@ -692,21 +747,24 @@ export default function AdminBatchQuestionsPage() {
 
             <div className="space-y-1">
               <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                Prompt Template *
+                {t("Template Pertanyaan *", "Prompt Template *")}
               </label>
               <textarea
                 rows={2}
                 required
                 value={newPrompt}
                 onChange={(e) => setNewPrompt(e.target.value)}
-                placeholder="Given threshold {{threshold}}, what value does the snippet return?"
+                placeholder={t(
+                  "Jika threshold bernilai {{threshold}}, nilai apa yang dikembalikan cuplikan kode ini?",
+                  "Given threshold {{threshold}}, what value does the snippet return?"
+                )}
                 className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
               />
             </div>
 
             <div className="space-y-1">
               <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                Code Canvas Snippet *
+                {t("Cuplikan Kanvas Kode *", "Code Canvas Snippet *")}
               </label>
               <textarea
                 rows={4}
@@ -722,7 +780,7 @@ export default function AdminBatchQuestionsPage() {
               {newOptions.map((opt, idx) => (
                 <div key={opt.id} className="space-y-1">
                   <label className="block font-mono text-[11px] text-[var(--text-secondary)]">
-                    Option {opt.id} *
+                    {t("Opsi", "Option")} {opt.id} *
                   </label>
                   <input
                     type="text"
@@ -737,7 +795,10 @@ export default function AdminBatchQuestionsPage() {
                         )
                       )
                     }
-                    placeholder={`Choice ${opt.id} template`}
+                    placeholder={t(
+                      `Template pilihan ${opt.id}`,
+                      `Choice ${opt.id} template`
+                    )}
                     className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
                   />
                 </div>
@@ -748,7 +809,7 @@ export default function AdminBatchQuestionsPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                    Parameter Key:
+                    {t("Kunci Parameter:", "Parameter Key:")}
                   </span>
                   <input
                     type="text"
@@ -768,7 +829,7 @@ export default function AdminBatchQuestionsPage() {
                   className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   <Plus className="h-3 w-3" />
-                  Add Variant
+                  {t("Tambah Varian", "Add Variant")}
                 </button>
               </div>
 
@@ -793,7 +854,7 @@ export default function AdminBatchQuestionsPage() {
                           )
                         )
                       }
-                      placeholder="Parameter value"
+                      placeholder={t("Nilai parameter", "Parameter value")}
                       className="w-36 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--text-primary)]"
                     />
                     <select
@@ -814,7 +875,7 @@ export default function AdminBatchQuestionsPage() {
                     >
                       {CHOICE_IDS.map((c) => (
                         <option key={c} value={c}>
-                          Answer: {c}
+                          {t("Jawaban:", "Answer:")} {c}
                         </option>
                       ))}
                     </select>
@@ -826,7 +887,7 @@ export default function AdminBatchQuestionsPage() {
                             prev.filter((_, i) => i !== idx)
                           )
                         }
-                        aria-label="Remove variant"
+                        aria-label={t("Hapus varian", "Remove variant")}
                         className="text-[var(--text-muted)] hover:text-[var(--status-danger)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -849,14 +910,16 @@ export default function AdminBatchQuestionsPage() {
                 onClick={() => setShowNewStage1(false)}
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]"
               >
-                Cancel
+                {t("Batal", "Cancel")}
               </button>
               <button
                 type="submit"
                 disabled={creatingStage1}
                 className="rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] disabled:opacity-50"
               >
-                {creatingStage1 ? "Creating..." : "Create Stage 1 Question"}
+                {creatingStage1
+                  ? t("Membuat...", "Creating...")
+                  : t("Buat Soal Tahap 1", "Create Stage 1 Question")}
               </button>
             </div>
           </form>
@@ -865,10 +928,10 @@ export default function AdminBatchQuestionsPage() {
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              [0, `All Questions (${questions.length})`],
-              [1, "Stage 1 · Canvas & Logic"],
-              [2, "Stage 2 · Live SQL"],
-              [3, "Stage 3 · JS Debug & Defense"],
+              [0, t(`Semua Soal (${questions.length})`, `All Questions (${questions.length})`)],
+              [1, t("Tahap 1 · Kanvas & Logika", "Stage 1 · Canvas & Logic")],
+              [2, t("Tahap 2 · SQL Live", "Stage 2 · Live SQL")],
+              [3, t("Tahap 3 · Debug JS & Defense", "Stage 3 · JS Debug & Defense")],
             ] as const
           ).map(([stageVal, label]) => (
             <button
@@ -888,7 +951,7 @@ export default function AdminBatchQuestionsPage() {
 
         {loading ? (
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center font-mono text-xs text-[var(--text-secondary)]">
-            Loading question bank...
+            {t("Memuat bank soal...", "Loading question bank...")}
           </div>
         ) : (
           <div className="space-y-4">

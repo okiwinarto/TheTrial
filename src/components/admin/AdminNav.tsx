@@ -15,6 +15,9 @@ import {
   BATCH_STATUS_META,
   type BatchStatus,
 } from "@/components/admin/admin-utils";
+import { LanguageToggle } from "@/components/i18n/LanguageToggle";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import { getBatchStatusLabel } from "@/lib/i18n";
 
 export interface AdminNavProps {
   batchId?: number | string;
@@ -34,6 +37,7 @@ export function AdminNav({
 }: AdminNavProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { locale, t } = useLocale();
   const [loggingOut, setLoggingOut] = useState(false);
 
   async function handleLogout() {
@@ -51,22 +55,22 @@ export function AdminNav({
       ? [
           {
             href: `/admin/batches/${batchId}/participants`,
-            label: "Participants",
+            label: t("Peserta", "Participants"),
             icon: Users,
           },
           {
             href: `/admin/batches/${batchId}/questions`,
-            label: "Questions",
+            label: t("Soal Ujian", "Questions"),
             icon: FileCode2,
           },
           {
             href: `/admin/batches/${batchId}/live`,
-            label: "Live Control Room",
+            label: t("Ruang Kontrol Live", "Live Control Room"),
             icon: Activity,
           },
           {
             href: `/admin/batches/${batchId}/results`,
-            label: "Results & Replay",
+            label: t("Hasil & Replay", "Results & Replay"),
             icon: Award,
           },
         ]
@@ -90,11 +94,12 @@ export function AdminNav({
             </span>
           </Link>
           <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-            Proctor Console
+            {t("Konsol Proctor", "Proctor Console")}
           </span>
         </div>
 
         <div className="flex items-center gap-2.5">
+          <LanguageToggle />
           <Link
             href="/admin"
             className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium transition-colors ${
@@ -104,7 +109,7 @@ export function AdminNav({
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
-            Batches
+            {t("Daftar Batch", "Batches")}
           </Link>
 
           <button
@@ -114,7 +119,9 @@ export function AdminNav({
             className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--status-danger)]/50 hover:text-[var(--status-danger)] disabled:opacity-50"
           >
             <LogOut className="h-3.5 w-3.5" />
-            {loggingOut ? "Signing out..." : "Sign Out"}
+            {loggingOut
+              ? t("Keluar...", "Signing out...")
+              : t("Keluar", "Sign Out")}
           </button>
         </div>
       </div>
@@ -132,11 +139,11 @@ export function AdminNav({
                     {batchTitle}
                   </h1>
                 )}
-                {statusMeta && (
+                {statusMeta && batchStatus && (
                   <span
                     className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider ${statusMeta.badgeClass}`}
                   >
-                    {statusMeta.label}
+                    {getBatchStatusLabel(batchStatus, locale)}
                   </span>
                 )}
               </div>
@@ -148,7 +155,7 @@ export function AdminNav({
             </div>
 
             <nav
-              aria-label="Batch sections"
+              aria-label={t("Bagian batch", "Batch sections")}
               className="flex flex-wrap items-center gap-1.5"
             >
               {batchNavItems.map((item) => {

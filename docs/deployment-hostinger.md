@@ -81,12 +81,13 @@ Apply environment variables to the Hostinger Node.js app for `thetrial.okiwinart
 
 | Variable | Example / Requirement |
 | --- | --- |
-| `NODE_ENV` | `production` |
 | `DATABASE_URL` | `mysql://uXXXX_trial_app:...@127.0.0.1:3306/uXXXX_the_trial` |
 | `ADMIN_PASSWORD_HASH` | `$2b$12$...` (bcrypt hash only) |
 | `SESSION_SECRET` | `>= 32` byte random hex string |
 | `NEXT_PUBLIC_APP_NAME` | `The Trial` |
 
+> **Important Build Note (`NODE_ENV`):** Do **not** add `NODE_ENV=production` to Hostinger custom Environment Variables. Hostinger passes custom env vars to `npm install`, which causes `devDependencies` (`tailwindcss`, `@tailwindcss/postcss`, `typescript`) to be skipped and fails `next build`. Next.js sets `NODE_ENV=production` automatically during `next build` and runtime.
+>
 > **Security Note:** Never set `ADMIN_PASSWORD` (plaintext) in production environment variables, and never expose secrets with `NEXT_PUBLIC_*`.
 
 ---

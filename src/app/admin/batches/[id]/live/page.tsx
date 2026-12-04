@@ -31,6 +31,13 @@ import {
   type IntegrityTier,
   type ParticipantStatus,
 } from "@/components/admin/admin-utils";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import {
+  getIntegrityEventLabel,
+  getIntegrityTierLabel,
+  getParticipantStatusLabel,
+  pickText,
+} from "@/lib/i18n";
 
 interface LiveBatch {
   id: number;
@@ -119,6 +126,13 @@ const POLL_INTERVAL_MS = 4000;
 export default function AdminBatchLivePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { locale, t } = useLocale();
+  const localeRef = useRef(locale);
+
+  useEffect(() => {
+    localeRef.current = locale;
+  }, [locale]);
+
   const batchId = params.id;
 
   const [snapshot, setSnapshot] = useState<LiveSnapshot | null>(null);
@@ -174,7 +188,14 @@ export default function AdminBatchLivePage() {
       return;
     }
     if (!res.ok || !res.data) {
-      setError(res.error ?? "Failed to fetch live telemetry");
+      setError(
+        res.error ??
+          pickText(
+            localeRef.current,
+            "Gagal mengambil telemetri live",
+            "Failed to fetch live telemetry"
+          )
+      );
       setLoading(false);
       return;
     }
@@ -196,7 +217,14 @@ export default function AdminBatchLivePage() {
         return;
       }
       if (!res.ok || !res.data) {
-        setError(res.error ?? "Failed to fetch live telemetry");
+        setError(
+          res.error ??
+            pickText(
+              localeRef.current,
+              "Gagal mengambil telemetri live",
+              "Failed to fetch live telemetry"
+            )
+        );
         setLoading(false);
         return;
       }
@@ -263,14 +291,29 @@ export default function AdminBatchLivePage() {
       return;
     }
     if (!res.ok) {
-      setError(res.error ?? "Failed to update batch status");
+      setError(
+        res.error ??
+          pickText(
+            localeRef.current,
+            "Gagal memperbarui status batch",
+            "Failed to update batch status"
+          )
+      );
       return;
     }
 
     setNotice(
       body.action === "extend"
-        ? `Extended trial timer by +${body.minutes} min.`
-        : `Batch transitioned to "${res.data?.batch.status ?? body.action}".`
+        ? pickText(
+            localeRef.current,
+            `Durasi ujian diperpanjang +${body.minutes} menit.`,
+            `Extended trial timer by +${body.minutes} min.`
+          )
+        : pickText(
+            localeRef.current,
+            `Status batch berubah menjadi "${res.data?.batch.status ?? body.action}".`,
+            `Batch transitioned to "${res.data?.batch.status ?? body.action}".`
+          )
     );
     await fetchLiveSnapshot();
   }
@@ -302,13 +345,26 @@ export default function AdminBatchLivePage() {
       return;
     }
     if (!res.ok) {
-      setError(res.error ?? "Participant intervention failed");
+      setError(
+        res.error ??
+          pickText(
+            localeRef.current,
+            "Tindakan Proctor pada peserta gagal",
+            "Participant intervention failed"
+          )
+      );
       return;
     }
 
     setFreezeTarget(null);
     setFreezeReason("");
-    setNotice(`Executed "${payload.action}" for ${res.data?.participant.name ?? `#${participantId}`}.`);
+    setNotice(
+      pickText(
+        localeRef.current,
+        `Tindakan "${payload.action}" dijalankan untuk ${res.data?.participant.name ?? `#${participantId}`}.`,
+        `Executed "${payload.action}" for ${res.data?.participant.name ?? `#${participantId}`}.`
+      )
+    );
     await fetchLiveSnapshot();
   }
 
@@ -374,7 +430,7 @@ export default function AdminBatchLivePage() {
                 <Clock className="h-4 w-4 text-[var(--accent-focus)]" />
                 <div>
                   <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Authoritative Timer
+                    {t("Timer Otoritatif", "Authoritative Timer")}
                   </div>
                   <div
                     className={`font-mono text-xl font-semibold tabular-nums ${
@@ -393,18 +449,19 @@ export default function AdminBatchLivePage() {
               <div className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-secondary)]">
                   <span className="inline-block h-2 w-2 rounded-full bg-[var(--status-clean)]" />
-                  <span>AUTO-POLLING 4s</span>
+                  <span>{t("AUTO-POLLING 4 dtk", "AUTO-POLLING 4s")}</span>
                   {lastUpdatedAt && (
                     <span className="text-[var(--text-muted)]">
-                      · synced {formatTimeShort(lastUpdatedAt)}
+                      · {t("sinkron", "synced")} {formatTimeShort(lastUpdatedAt)}
                     </span>
                   )}
                 </div>
                 <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Duration: {batch?.durationSeconds ?? 900}s ·{" "}
+                  {t("Durasi:", "Duration:")} {batch?.durationSeconds ?? 900}
+                  {t(" dtk", "s")} ·{" "}
                   {batch?.startedAt
-                    ? `Started ${formatTimeShort(batch.startedAt)}`
-                    : "Not started yet"}
+                    ? `${t("Mulai", "Started")} ${formatTimeShort(batch.startedAt)}`
+                    : t("Belum dimulai", "Not started yet")}
                 </div>
               </div>
             </div>
@@ -416,7 +473,7 @@ export default function AdminBatchLivePage() {
                 className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                Sync Now
+                {t("Sinkronkan", "Sync Now")}
               </button>
 
               {batch?.status === "draft" && (
@@ -427,7 +484,7 @@ export default function AdminBatchLivePage() {
                   className="inline-flex items-center gap-1.5 rounded border border-[var(--accent-focus)]/50 bg-[var(--accent-focus)]/10 px-3.5 py-2 text-xs font-semibold text-[var(--accent-focus)] hover:opacity-90 disabled:opacity-50"
                 >
                   <LockOpen className="h-3.5 w-3.5" />
-                  Open Lobby
+                  {t("Buka Lobby", "Open Lobby")}
                 </button>
               )}
 
@@ -439,7 +496,7 @@ export default function AdminBatchLivePage() {
                   className="inline-flex items-center gap-1.5 rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] hover:opacity-90 disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  START TRIAL
+                  {t("MULAI UJIAN", "START TRIAL")}
                 </button>
               )}
 
@@ -454,7 +511,7 @@ export default function AdminBatchLivePage() {
                     className="inline-flex items-center gap-1 rounded border border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 px-3 py-2 font-mono text-xs font-semibold text-[var(--status-warn)] hover:opacity-90 disabled:opacity-50"
                   >
                     <PlusCircle className="h-3.5 w-3.5" />
-                    +1 min
+                    {t("+1 mnt", "+1 min")}
                   </button>
                   <button
                     type="button"
@@ -465,7 +522,7 @@ export default function AdminBatchLivePage() {
                     className="inline-flex items-center gap-1 rounded border border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 px-3 py-2 font-mono text-xs font-semibold text-[var(--status-warn)] hover:opacity-90 disabled:opacity-50"
                   >
                     <PlusCircle className="h-3.5 w-3.5" />
-                    +2 min
+                    {t("+2 mnt", "+2 min")}
                   </button>
                 </>
               )}
@@ -479,12 +536,12 @@ export default function AdminBatchLivePage() {
                     className="inline-flex items-center gap-1.5 rounded border border-[var(--status-danger)]/50 bg-[var(--status-danger)]/15 px-3.5 py-2 text-xs font-semibold text-[var(--status-danger)] hover:opacity-90 disabled:opacity-50"
                   >
                     <Square className="h-3.5 w-3.5" />
-                    End Trial
+                    {t("Akhiri Ujian", "End Trial")}
                   </button>
                 ) : (
                   <div className="flex items-center gap-1.5 rounded border border-[var(--status-danger)]/60 bg-[var(--bg-canvas)] px-2.5 py-1">
                     <span className="font-mono text-[11px] text-[#FCA5A5]">
-                      End batch now?
+                      {t("Akhiri batch sekarang?", "End batch now?")}
                     </span>
                     <button
                       type="button"
@@ -492,14 +549,14 @@ export default function AdminBatchLivePage() {
                       onClick={() => void executeBatchAction({ action: "end" })}
                       className="rounded bg-[var(--status-danger)] px-2.5 py-1 text-[11px] font-semibold text-white"
                     >
-                      Confirm End
+                      {t("Konfirmasi Akhiri", "Confirm End")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmEndOpen(false)}
                       className="rounded border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--text-secondary)]"
                     >
-                      Cancel
+                      {t("Batal", "Cancel")}
                     </button>
                   </div>
                 ))}
@@ -510,7 +567,7 @@ export default function AdminBatchLivePage() {
                   className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-focus)] px-4 py-2 text-xs font-semibold text-[#06131A] hover:opacity-90"
                 >
                   <Award className="h-3.5 w-3.5" />
-                  View Ranked Results
+                  {t("Lihat Hasil Peringkat", "View Ranked Results")}
                 </Link>
               )}
             </div>
@@ -534,39 +591,39 @@ export default function AdminBatchLivePage() {
           <section className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
             {[
               {
-                label: "Roster Total",
+                label: t("Total Peserta", "Roster Total"),
                 value: kpis.total,
-                sub: `${kpis.notJoined} not joined`,
+                sub: `${kpis.notJoined} ${t("belum masuk", "not joined")}`,
                 accent: "text-[var(--text-primary)]",
               },
               {
-                label: "Lobby Ready",
+                label: t("Siap di Lobby", "Lobby Ready"),
                 value: kpis.lobby,
-                sub: "Waiting start",
+                sub: t("Menunggu mulai", "Waiting start"),
                 accent: "text-[var(--accent-focus)]",
               },
               {
-                label: "In Progress",
+                label: t("Sedang Mengerjakan", "In Progress"),
                 value: kpis.inProgress,
-                sub: `S1:${kpis.stageCounts.stage1} · S2:${kpis.stageCounts.stage2} · S3:${kpis.stageCounts.stage3}`,
+                sub: `${t("T", "S")}1:${kpis.stageCounts.stage1} · ${t("T", "S")}2:${kpis.stageCounts.stage2} · ${t("T", "S")}3:${kpis.stageCounts.stage3}`,
                 accent: "text-[var(--status-clean)]",
               },
               {
-                label: "Submitted",
+                label: t("Terkirim", "Submitted"),
                 value: kpis.submitted,
-                sub: "Completed",
+                sub: t("Selesai", "Completed"),
                 accent: "text-[#BAE6FD]",
               },
               {
-                label: "Trust Clean",
+                label: t("Trust Bersih", "Trust Clean"),
                 value: kpis.cleanCount,
-                sub: `${kpis.reviewCount} review · ${kpis.flaggedCount} flagged`,
+                sub: `${kpis.reviewCount} ${t("tinjau", "review")} · ${kpis.flaggedCount} ${t("ditandai", "flagged")}`,
                 accent: "text-[var(--status-clean)]",
               },
               {
-                label: "Frozen / DQ",
+                label: t("Dibekukan / DQ", "Frozen / DQ"),
                 value: kpis.frozen,
-                sub: `${kpis.disqualifiedCount} disqualified`,
+                sub: `${kpis.disqualifiedCount} ${t("didiskualifikasi", "disqualified")}`,
                 accent:
                   kpis.frozen > 0
                     ? "text-[var(--status-danger)]"
@@ -605,7 +662,10 @@ export default function AdminBatchLivePage() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filter participants by name, email, affiliation..."
+                    placeholder={t(
+                      "Filter peserta berdasarkan nama, email, afiliasi...",
+                      "Filter participants by name, email, affiliation..."
+                    )}
                     className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none"
                   />
                 </div>
@@ -617,21 +677,21 @@ export default function AdminBatchLivePage() {
                     onChange={(e) => setFlaggedOnly(e.target.checked)}
                     className="h-3.5 w-3.5 accent-[var(--status-warn)]"
                   />
-                  Non-Clean Trust Only
+                  {t("Hanya Trust Tidak Bersih", "Non-Clean Trust Only")}
                 </label>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    ["all", "All"],
-                    ["not_joined", "Not Joined"],
-                    ["lobby", "Lobby"],
-                    ["stage_1", "Stage 1"],
-                    ["stage_2", "Stage 2"],
-                    ["stage_3", "Stage 3"],
-                    ["submitted", "Submitted"],
-                    ["frozen", "Frozen"],
+                    ["all", t("Semua", "All")],
+                    ["not_joined", getParticipantStatusLabel("not_joined", locale)],
+                    ["lobby", getParticipantStatusLabel("lobby", locale)],
+                    ["stage_1", t("Tahap 1", "Stage 1")],
+                    ["stage_2", t("Tahap 2", "Stage 2")],
+                    ["stage_3", t("Tahap 3", "Stage 3")],
+                    ["submitted", getParticipantStatusLabel("submitted", locale)],
+                    ["frozen", getParticipantStatusLabel("frozen", locale)],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -652,11 +712,17 @@ export default function AdminBatchLivePage() {
 
             {loading ? (
               <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center font-mono text-xs text-[var(--text-secondary)]">
-                Connecting to live control room...
+                {t(
+                  "Menghubungkan ke ruang kontrol live...",
+                  "Connecting to live control room..."
+                )}
               </div>
             ) : filteredParticipants.length === 0 ? (
               <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-secondary)]">
-                No participants match the selected filter.
+                {t(
+                  "Tidak ada peserta yang sesuai dengan filter saat ini.",
+                  "No participants match the selected filter."
+                )}
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
@@ -690,8 +756,8 @@ export default function AdminBatchLivePage() {
                           className={`shrink-0 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${statusMeta.badgeClass}`}
                         >
                           {p.status === "in_progress"
-                            ? `STAGE ${p.currentStage}`
-                            : statusMeta.label.toUpperCase()}
+                            ? `${t("TAHAP", "STAGE")} ${p.currentStage}`
+                            : getParticipantStatusLabel(p.status, locale).toUpperCase()}
                         </span>
                       </div>
 
@@ -704,13 +770,17 @@ export default function AdminBatchLivePage() {
                           <span
                             className={`rounded border px-1.5 py-0.2 text-[10px] ${tierMeta.badgeClass}`}
                           >
-                            {p.integrityTier}
+                            {getIntegrityTierLabel(p.integrityTier, locale)}
                           </span>
                         </div>
 
                         <div className="flex items-center gap-2.5 text-[var(--text-secondary)]">
-                          <span>alerts: {p.violationCount}</span>
-                          <span>pts: {p.technicalScore.toFixed(1)}</span>
+                          <span>
+                            {t("peringatan:", "alerts:")} {p.violationCount}
+                          </span>
+                          <span>
+                            {t("poin:", "pts:")} {p.technicalScore.toFixed(1)}
+                          </span>
                         </div>
                       </div>
 
@@ -722,9 +792,11 @@ export default function AdminBatchLivePage() {
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                         <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                          {p.hasActiveSession ? "Device Locked" : "Session Free"}
+                          {p.hasActiveSession
+                            ? t("Perangkat Terkunci", "Device Locked")
+                            : t("Sesi Bebas", "Session Free")}
                           {p.lastSeenAt
-                            ? ` · seen ${formatTimeShort(p.lastSeenAt)}`
+                            ? ` · ${t("aktif", "seen")} ${formatTimeShort(p.lastSeenAt)}`
                             : ""}
                         </span>
 
@@ -737,11 +809,14 @@ export default function AdminBatchLivePage() {
                                 action: "reset_device_lock",
                               })
                             }
-                            title="Allow candidate to re-bind on another browser/device"
+                            title={t(
+                              "Izinkan peserta mengikat ulang sesi di browser/perangkat lain",
+                              "Allow candidate to re-bind on another browser/device"
+                            )}
                             className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent-focus)]/50 hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <Unlock className="h-3 w-3" />
-                            Reset Lock
+                            {t("Reset Kunci", "Reset Lock")}
                           </button>
 
                           {p.status === "frozen" ? (
@@ -755,7 +830,7 @@ export default function AdminBatchLivePage() {
                               }
                               className="inline-flex items-center gap-1 rounded border border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 px-2 py-1 text-[11px] font-medium text-[var(--status-clean)] hover:opacity-90 disabled:opacity-40"
                             >
-                              Unfreeze
+                              {t("Buka Beku", "Unfreeze")}
                             </button>
                           ) : (
                             <button
@@ -768,7 +843,7 @@ export default function AdminBatchLivePage() {
                               className="inline-flex items-center gap-1 rounded border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 px-2 py-1 text-[11px] font-medium text-[var(--status-danger)] hover:opacity-90 disabled:opacity-40"
                             >
                               <ShieldOff className="h-3 w-3" />
-                              Freeze / DQ
+                              {t("Bekukan / DQ", "Freeze / DQ")}
                             </button>
                           )}
                         </div>
@@ -786,18 +861,21 @@ export default function AdminBatchLivePage() {
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 text-[var(--status-warn)]" />
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                  Real-Time Alert Feed
+                  {t("Log Peringatan Real-Time", "Real-Time Alert Feed")}
                 </h2>
               </div>
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                Latest {alerts.length}
+                {t(`${alerts.length} terbaru`, `Latest ${alerts.length}`)}
               </span>
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-[var(--border-hairline)]">
               {alerts.length === 0 ? (
                 <div className="p-6 text-center text-xs text-[var(--text-secondary)]">
-                  No integrity alerts recorded for this batch yet.
+                  {t(
+                    "Belum ada peringatan integritas tercatat pada batch ini.",
+                    "No integrity alerts recorded for this batch yet."
+                  )}
                 </div>
               ) : (
                 alerts.map((alert) => (
@@ -812,8 +890,11 @@ export default function AdminBatchLivePage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <code className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-focus)]">
-                        {alert.eventType}
+                      <code
+                        title={alert.eventType}
+                        className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-focus)]"
+                      >
+                        {getIntegrityEventLabel(alert.eventType, locale)}
                       </code>
                       <span
                         className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
@@ -849,24 +930,36 @@ export default function AdminBatchLivePage() {
               <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--status-danger)]" />
               <div>
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Freeze / Disqualify {freezeTarget.name}
+                  {t(
+                    `Bekukan / Diskualifikasi ${freezeTarget.name}`,
+                    `Freeze / Disqualify ${freezeTarget.name}`
+                  )}
                 </h3>
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Immediately locks this candidate&apos;s session and marks their status as Disqualified. You can unfreeze later if needed.
+                  {t(
+                    "Langsung mengunci sesi peserta ini dan menandai statusnya sebagai Diskualifikasi. Anda dapat membuka pembekuan nanti jika perlu.",
+                    "Immediately locks this candidate's session and marks their status as Disqualified. You can unfreeze later if needed."
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="space-y-1.5">
               <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                Disqualification Reason (optional)
+                {t(
+                  "Alasan Diskualifikasi (opsional)",
+                  "Disqualification Reason (optional)"
+                )}
               </label>
               <input
                 type="text"
                 autoFocus
                 value={freezeReason}
                 onChange={(e) => setFreezeReason(e.target.value)}
-                placeholder="e.g. Multiple extended tab switches + canary paste"
+                placeholder={t(
+                  "cth. Berpindah tab berkali-kali + memicu jebakan salin canary",
+                  "e.g. Multiple extended tab switches + canary paste"
+                )}
                 className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--status-danger)] focus:outline-none"
               />
             </div>
@@ -880,7 +973,7 @@ export default function AdminBatchLivePage() {
                 }}
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs text-[var(--text-secondary)]"
               >
-                Cancel
+                {t("Batal", "Cancel")}
               </button>
               <button
                 type="button"
@@ -893,7 +986,7 @@ export default function AdminBatchLivePage() {
                 }
                 className="rounded bg-[var(--status-danger)] px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
               >
-                Confirm Freeze
+                {t("Konfirmasi Pembekuan", "Confirm Freeze")}
               </button>
             </div>
           </div>

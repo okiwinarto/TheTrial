@@ -31,6 +31,13 @@ import {
   type IntegrityTier,
   type ParticipantStatus,
 } from "@/components/admin/admin-utils";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import {
+  getIntegrityEventLabel,
+  getIntegrityTierLabel,
+  getParticipantStatusLabel,
+  pickText,
+} from "@/lib/i18n";
 
 interface ResultsBatch {
   id: number;
@@ -124,6 +131,13 @@ type DeepDiveTab = "replay" | "submissions" | "integrity";
 export default function AdminBatchResultsPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { locale, t } = useLocale();
+  const localeRef = useRef(locale);
+
+  useEffect(() => {
+    localeRef.current = locale;
+  }, [locale]);
+
   const batchId = params.id;
 
   const [batch, setBatch] = useState<ResultsBatch | null>(null);
@@ -164,7 +178,14 @@ export default function AdminBatchResultsPage() {
         return;
       }
       if (!res.ok || !res.data) {
-        setError(res.error ?? "Failed to load batch results");
+        setError(
+          res.error ??
+            pickText(
+              localeRef.current,
+              "Gagal memuat hasil batch",
+              "Failed to load batch results"
+            )
+        );
         setLoading(false);
         return;
       }
@@ -221,7 +242,14 @@ export default function AdminBatchResultsPage() {
         return;
       }
       if (!res.ok || !res.data) {
-        setDeepDiveError(res.error ?? "Failed to load candidate replay");
+        setDeepDiveError(
+          res.error ??
+            pickText(
+              localeRef.current,
+              "Gagal memuat data replay peserta",
+              "Failed to load candidate replay"
+            )
+        );
         return;
       }
 
@@ -234,7 +262,13 @@ export default function AdminBatchResultsPage() {
         return;
       }
       setDeepDiveLoading(false);
-      setDeepDiveError("Failed to load candidate replay");
+      setDeepDiveError(
+        pickText(
+          localeRef.current,
+          "Gagal memuat data replay peserta",
+          "Failed to load candidate replay"
+        )
+      );
     }
   }
 
@@ -285,24 +319,30 @@ export default function AdminBatchResultsPage() {
         {/* Print-only clean header using batch Title & Subtitle */}
         <div className="hidden border-b border-gray-300 pb-3 print:block">
           <h1 className="text-xl font-bold text-black">
-            {batch?.title ?? `Batch #${batchId} Results`}
+            {batch?.title ?? t(`Hasil Batch #${batchId}`, `Batch #${batchId} Results`)}
           </h1>
           {batch?.subtitle && (
             <p className="text-sm text-gray-700">{batch.subtitle}</p>
           )}
           <div className="mt-1 font-mono text-xs text-gray-600">
-            Ranked Leaderboard · {displayedRows.length} candidates shown
-            {top10Clean ? " (Top 10 Clean Filter)" : ""}
+            {t("Papan Peringkat", "Ranked Leaderboard")} · {displayedRows.length}{" "}
+            {t("peserta ditampilkan", "candidates shown")}
+            {top10Clean
+              ? t(" (Filter 10 Besar Bersih)", " (Top 10 Clean Filter)")
+              : ""}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
-              Ranked Leaderboard & Code Replay
+              {t("Peringkat Hasil & Code Replay", "Ranked Leaderboard & Code Replay")}
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Sorted by non-disqualified status, technical score, completion time, and trust score.
+              {t(
+                "Diurutkan berdasarkan status lolos diskualifikasi, skor teknis, waktu selesai, dan trust score.",
+                "Sorted by non-disqualified status, technical score, completion time, and trust score."
+              )}
             </p>
           </div>
 
@@ -317,7 +357,7 @@ export default function AdminBatchResultsPage() {
               }`}
             >
               <Award className="h-3.5 w-3.5" />
-              Top 10 Clean
+              {t("10 Besar Bersih", "Top 10 Clean")}
             </button>
 
             <a
@@ -325,7 +365,7 @@ export default function AdminBatchResultsPage() {
               className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-focus)]/50"
             >
               <Download className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
-              Download CSV
+              {t("Unduh CSV", "Download CSV")}
             </a>
 
             <button
@@ -334,7 +374,7 @@ export default function AdminBatchResultsPage() {
               className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-focus)]/50"
             >
               <Printer className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-              Print / PDF
+              {t("Cetak / PDF", "Print / PDF")}
             </button>
           </div>
         </div>
@@ -353,7 +393,10 @@ export default function AdminBatchResultsPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search ranked candidates..."
+                placeholder={t(
+                  "Cari peserta di papan peringkat...",
+                  "Search ranked candidates..."
+                )}
                 className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none"
               />
             </div>
@@ -372,7 +415,9 @@ export default function AdminBatchResultsPage() {
                         : "border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {tier === "all" ? `All (${leaderboard.length})` : tier}
+                    {tier === "all"
+                      ? t(`Semua (${leaderboard.length})`, `All (${leaderboard.length})`)
+                      : getIntegrityTierLabel(tier, locale)}
                   </button>
                 )
               )}
@@ -381,28 +426,35 @@ export default function AdminBatchResultsPage() {
 
           {loading ? (
             <div className="p-8 text-center font-mono text-xs text-[var(--text-secondary)]">
-              Calculating ranked leaderboard...
+              {t("Menghitung papan peringkat...", "Calculating ranked leaderboard...")}
             </div>
           ) : displayedRows.length === 0 ? (
             <div className="p-8 text-center text-xs text-[var(--text-secondary)]">
-              No candidates match the selected leaderboard filters.
+              {t(
+                "Tidak ada peserta yang cocok dengan filter peringkat.",
+                "No candidates match the selected leaderboard filters."
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)] font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)] print:border-gray-300 print:bg-gray-100 print:text-gray-700">
-                    <th className="px-4 py-2.5">Rank</th>
-                    <th className="px-4 py-2.5">Candidate</th>
-                    <th className="px-4 py-2.5">Affiliation</th>
+                    <th className="px-4 py-2.5">{t("Peringkat", "Rank")}</th>
+                    <th className="px-4 py-2.5">{t("Peserta", "Candidate")}</th>
+                    <th className="px-4 py-2.5">{t("Afiliasi", "Affiliation")}</th>
                     <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">S1 / S2 / S3</th>
-                    <th className="px-4 py-2.5 text-right">Tech Score</th>
-                    <th className="px-4 py-2.5 text-right">Time</th>
+                    <th className="px-4 py-2.5 text-right">
+                      {t("T1 / T2 / T3", "S1 / S2 / S3")}
+                    </th>
+                    <th className="px-4 py-2.5 text-right">
+                      {t("Skor Teknis", "Tech Score")}
+                    </th>
+                    <th className="px-4 py-2.5 text-right">{t("Waktu", "Time")}</th>
                     <th className="px-4 py-2.5 text-right">Trust</th>
-                    <th className="px-4 py-2.5">Tier</th>
+                    <th className="px-4 py-2.5">{t("Kategori", "Tier")}</th>
                     <th className="px-4 py-2.5 text-right print:hidden">
-                      Inspect
+                      {t("Inspeksi", "Inspect")}
                     </th>
                   </tr>
                 </thead>
@@ -433,7 +485,7 @@ export default function AdminBatchResultsPage() {
                           <span
                             className={`inline-block rounded border px-2 py-0.5 font-mono text-[10px] font-semibold print:border-gray-400 print:bg-transparent print:text-black ${statusMeta.badgeClass}`}
                           >
-                            {statusMeta.label}
+                            {getParticipantStatusLabel(row.status, locale)}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-right font-mono text-[11px] text-[var(--text-secondary)] print:text-gray-700">
@@ -456,7 +508,7 @@ export default function AdminBatchResultsPage() {
                           <span
                             className={`inline-block rounded border px-2 py-0.5 font-mono text-[10px] font-semibold print:border-gray-400 print:bg-transparent print:text-black ${tierMeta.badgeClass}`}
                           >
-                            {row.integrityTier}
+                            {getIntegrityTierLabel(row.integrityTier, locale)}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-right print:hidden">
@@ -466,7 +518,7 @@ export default function AdminBatchResultsPage() {
                             className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-focus)] hover:border-[var(--accent-focus)]/50"
                           >
                             <Eye className="h-3 w-3" />
-                            Deep Dive
+                            {t("Inspeksi", "Deep Dive")}
                           </button>
                         </td>
                       </tr>
@@ -500,11 +552,11 @@ export default function AdminBatchResultsPage() {
                           .badgeClass
                       }`}
                     >
-                      {deepDive.participant.integrityTier} · Trust{" "}
+                      {getIntegrityTierLabel(deepDive.participant.integrityTier, locale)} · Trust{" "}
                       {deepDive.participant.trustScore}
                     </span>
                     <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
-                      Score {deepDive.participant.technicalScore.toFixed(1)}
+                      {t("Skor", "Score")} {deepDive.participant.technicalScore.toFixed(1)}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--text-secondary)]">
@@ -524,14 +576,14 @@ export default function AdminBatchResultsPage() {
                 </div>
               ) : (
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
-                  Candidate Deep-Dive #{selectedCandidateId}
+                  {t("Inspeksi Peserta", "Candidate Deep-Dive")} #{selectedCandidateId}
                 </div>
               )}
 
               <button
                 type="button"
                 onClick={closeDeepDive}
-                aria-label="Close deep dive drawer"
+                aria-label={t("Tutup panel inspeksi", "Close deep dive drawer")}
                 className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
@@ -545,11 +597,17 @@ export default function AdminBatchResultsPage() {
                     ["replay", `Code Replay (${deepDive.replays.length})`],
                     [
                       "submissions",
-                      `Answers & Verification (${deepDive.submissions.length}/${deepDive.questions.length})`,
+                      t(
+                        `Jawaban & Verifikasi (${deepDive.submissions.length}/${deepDive.questions.length})`,
+                        `Answers & Verification (${deepDive.submissions.length}/${deepDive.questions.length})`
+                      ),
                     ],
                     [
                       "integrity",
-                      `Integrity Timeline (${deepDive.integrityEvents.length})`,
+                      t(
+                        `Lini Masa Integritas (${deepDive.integrityEvents.length})`,
+                        `Integrity Timeline (${deepDive.integrityEvents.length})`
+                      ),
                     ],
                   ] as const
                 ).map(([tabKey, label]) => (
@@ -572,7 +630,10 @@ export default function AdminBatchResultsPage() {
             <div className="flex-1 overflow-y-auto p-6">
               {deepDiveLoading ? (
                 <div className="py-12 text-center font-mono text-xs text-[var(--text-secondary)]">
-                  Loading submissions, integrity events, and replay stream...
+                  {t(
+                    "Memuat jawaban, event integritas, dan rekaman Code Replay...",
+                    "Loading submissions, integrity events, and replay stream..."
+                  )}
                 </div>
               ) : deepDiveError ? (
                 <div className="rounded border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 p-4 text-xs text-[#FCA5A5]">
@@ -592,7 +653,7 @@ export default function AdminBatchResultsPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
-                              STAGE {q.stage} · Q{q.orderIndex}
+                              {t("TAHAP", "STAGE")} {q.stage} · Q{q.orderIndex}
                             </span>
                             <span className="text-sm font-semibold text-[var(--text-primary)]">
                               {q.title}
@@ -604,21 +665,22 @@ export default function AdminBatchResultsPage() {
                               {sub.isCorrect ? (
                                 <span className="inline-flex items-center gap-1 text-[var(--status-clean)]">
                                   <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Verified Correct
+                                  {t("Terverifikasi Benar", "Verified Correct")}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 text-[var(--status-warn)]">
                                   <XCircle className="h-3.5 w-3.5" />
-                                  Partial / Incorrect
+                                  {t("Sebagian / Salah", "Partial / Incorrect")}
                                 </span>
                               )}
                               <span className="rounded bg-[var(--bg-elevated)] px-2 py-0.5 text-[var(--text-primary)]">
-                                {sub.scoreAwarded.toFixed(1)} / {q.points} pts
+                                {sub.scoreAwarded.toFixed(1)} / {q.points}{" "}
+                                {t("poin", "pts")}
                               </span>
                             </div>
                           ) : (
                             <span className="font-mono text-xs text-[var(--text-muted)]">
-                              Not submitted
+                              {t("Belum dikirim", "Not submitted")}
                             </span>
                           )}
                         </div>
@@ -627,7 +689,7 @@ export default function AdminBatchResultsPage() {
                           <div className="space-y-2 text-xs">
                             <div>
                               <div className="mb-1 font-mono text-[10px] uppercase text-[var(--text-muted)]">
-                                Answer Payload
+                                {t("Payload Jawaban", "Answer Payload")}
                               </div>
                               <pre className="max-h-44 overflow-auto rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
                                 {JSON.stringify(sub.answerPayloadJson, null, 2)}
@@ -637,7 +699,10 @@ export default function AdminBatchResultsPage() {
                             {sub.defenseAnswerJson && (
                               <div>
                                 <div className="mb-1 font-mono text-[10px] uppercase text-[var(--text-muted)]">
-                                  Stage 3 Code Defense Response
+                                  {t(
+                                    "Jawaban Code Defense Tahap 3",
+                                    "Stage 3 Code Defense Response"
+                                  )}
                                 </div>
                                 <pre className="overflow-auto rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
                                   {JSON.stringify(sub.defenseAnswerJson, null, 2)}
@@ -646,8 +711,9 @@ export default function AdminBatchResultsPage() {
                             )}
 
                             <div className="font-mono text-[10px] text-[var(--text-muted)]">
-                              Submitted: {formatTimeShort(sub.submittedAt)} ·
-                              Server verified:{" "}
+                              {t("Dikirim:", "Submitted:")}{" "}
+                              {formatTimeShort(sub.submittedAt)} ·{" "}
+                              {t("Diverifikasi server:", "Server verified:")}{" "}
                               {formatTimeShort(sub.serverVerifiedAt)}
                             </div>
                           </div>
@@ -660,7 +726,10 @@ export default function AdminBatchResultsPage() {
                 <div className="space-y-2.5">
                   {deepDive.integrityEvents.length === 0 ? (
                     <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-6 text-center text-xs text-[var(--status-clean)]">
-                      Zero integrity violations recorded — clean session.
+                      {t(
+                        "Nol pelanggaran integritas tercatat — sesi bersih.",
+                        "Zero integrity violations recorded — clean session."
+                      )}
                     </div>
                   ) : (
                     deepDive.integrityEvents.map((ev) => (
@@ -670,8 +739,11 @@ export default function AdminBatchResultsPage() {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <code className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent-focus)]">
-                              {ev.eventType}
+                            <code
+                              title={ev.eventType}
+                              className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent-focus)]"
+                            >
+                              {getIntegrityEventLabel(ev.eventType, locale)}
                             </code>
                             <span
                               className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
@@ -681,8 +753,8 @@ export default function AdminBatchResultsPage() {
                               {ev.severity}
                             </span>
                             <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                              duration: {formatDurationMs(ev.durationMs)} (
-                              {ev.durationMs}ms)
+                              {t("durasi:", "duration:")}{" "}
+                              {formatDurationMs(ev.durationMs)} ({ev.durationMs}ms)
                             </span>
                           </div>
                           <div className="flex items-center gap-3 font-mono text-[11px]">

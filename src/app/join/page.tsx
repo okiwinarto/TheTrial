@@ -10,6 +10,8 @@ import {
   MonitorCheck,
   ShieldCheck,
 } from "lucide-react";
+import { LanguageToggle } from "@/components/i18n/LanguageToggle";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 
 interface JoinSuccessPayload {
   participant: {
@@ -34,6 +36,7 @@ interface JoinErrorPayload {
 function JoinForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { t } = useLocale();
   const [token, setToken] = useState(
     () => searchParams.get("token")?.trim().toUpperCase() ?? ""
   );
@@ -45,7 +48,12 @@ function JoinForm() {
     e.preventDefault();
     const trimmed = token.trim();
     if (trimmed.length < 4) {
-      setErrorMsg("Enter your candidate access token (at least 4 characters).");
+      setErrorMsg(
+        t(
+          "Masukkan token akses peserta Anda (minimal 4 karakter).",
+          "Enter your candidate access token (at least 4 characters)."
+        )
+      );
       setErrorReason(null);
       return;
     }
@@ -63,7 +71,13 @@ function JoinForm() {
 
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as JoinErrorPayload;
-        setErrorMsg(errBody.error || "Unable to join examination session.");
+        setErrorMsg(
+          errBody.error ||
+            t(
+              "Tidak dapat masuk ke sesi ujian.",
+              "Unable to join examination session."
+            )
+        );
         setErrorReason(errBody.reason ?? null);
         return;
       }
@@ -78,7 +92,12 @@ function JoinForm() {
         router.replace("/lobby");
       }
     } catch {
-      setErrorMsg("Network error while verifying token. Please retry.");
+      setErrorMsg(
+        t(
+          "Gangguan jaringan saat memverifikasi token. Silakan coba lagi.",
+          "Network error while verifying token. Please retry."
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -96,9 +115,12 @@ function JoinForm() {
               THE TRIAL
             </span>
           </Link>
-          <span className="font-mono text-xs text-[var(--text-muted)]">
-            CANDIDATE ENTRY
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:inline font-mono text-xs text-[var(--text-muted)]">
+              {t("GERBANG PESERTA", "CANDIDATE ENTRY")}
+            </span>
+            <LanguageToggle />
+          </div>
         </div>
       </header>
 
@@ -107,13 +129,16 @@ function JoinForm() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--accent-focus)]">
               <KeyRound className="h-3 w-3" />
-              <span>SINGLE-DEVICE ACCESS TOKEN</span>
+              <span>{t("TOKEN AKSES 1 PERANGKAT", "SINGLE-DEVICE ACCESS TOKEN")}</span>
             </div>
             <h1 className="text-xl font-semibold text-[var(--text-primary)]">
-              Enter Examination Lobby
+              {t("Masuk Ruang Tunggu Ujian", "Enter Examination Lobby")}
             </h1>
             <p className="text-sm text-[var(--text-secondary)]">
-              Enter the personal access token provided by your Proctor. Once claimed, your session is bound to this browser until submitted or reset.
+              {t(
+                "Masukkan token akses pribadi dari Proctor. Setelah dipakai, sesi terkunci ke browser ini hingga ujian selesai atau di-reset.",
+                "Enter the personal access token provided by your Proctor. Once claimed, your session is bound to this browser until submitted or reset."
+              )}
             </p>
           </div>
 
@@ -123,7 +148,7 @@ function JoinForm() {
                 htmlFor="candidate-token"
                 className="block font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)]"
               >
-                Access Token
+                {t("Token Akses", "Access Token")}
               </label>
               <input
                 id="candidate-token"
@@ -146,11 +171,10 @@ function JoinForm() {
                 </div>
                 {errorReason === "device_locked" && (
                   <p className="pl-6 text-[11px] text-[var(--text-secondary)]">
-                    If your browser crashed, ask the Proctor to click{" "}
-                    <span className="font-mono text-[var(--text-primary)]">
-                      Reset Device Lock
-                    </span>{" "}
-                    before re-entering.
+                    {t(
+                      "Jika browser Anda mengalami crash, minta Proctor menekan tombol Reset Kunci Perangkat sebelum masuk ulang.",
+                      "If your browser crashed, ask the Proctor to click Reset Device Lock before re-entering."
+                    )}
                   </p>
                 )}
               </div>
@@ -161,7 +185,11 @@ function JoinForm() {
               disabled={submitting}
               className="flex w-full items-center justify-center gap-2 rounded bg-[var(--status-clean)] px-4 py-2.5 text-sm font-semibold text-[#05130D] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
-              <span>{submitting ? "Verifying Token..." : "Verify & Enter Lobby"}</span>
+              <span>
+                {submitting
+                  ? t("Memverifikasi Token...", "Verifying Token...")
+                  : t("Verifikasi & Masuk Lobby", "Verify & Enter Lobby")}
+              </span>
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>
@@ -169,11 +197,21 @@ function JoinForm() {
           <div className="border-t border-[var(--border-hairline)] pt-4 space-y-2 text-xs text-[var(--text-muted)]">
             <div className="flex items-center gap-2">
               <MonitorCheck className="h-3.5 w-3.5 text-[var(--status-clean)] shrink-0" />
-              <span>Recommended: Desktop viewport (&ge; 1024px) &amp; Fullscreen mode.</span>
+              <span>
+                {t(
+                  "Disarankan: Layar desktop/laptop (>= 1024px) & mode Fullscreen.",
+                  "Recommended: Desktop viewport (>= 1024px) & Fullscreen mode."
+                )}
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-focus)] shrink-0" />
-              <span>Zero camera/mic permissions requested. Live proctoring stays on Zoom.</span>
+              <span>
+                {t(
+                  "Tanpa meminta izin kamera/mikrofon browser. Pengawasan langsung tetap di Zoom.",
+                  "Zero camera/mic permissions requested. Live proctoring stays on Zoom."
+                )}
+              </span>
             </div>
           </div>
         </div>

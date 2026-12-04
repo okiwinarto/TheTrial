@@ -62,7 +62,7 @@ const FIXED_NORMALIZE_TRIAGE = `function normalizeTriageQueue(entries) {
 
 function pickStage1Matcher(questionTitle: string): RegExp {
   if (/Async Loop Closure/i.test(questionTitle)) {
-    return /(3,3,3|4,4,4,4|5,5,5,5,5)/;
+    return /(?<![\d,])(3,3,3|4,4,4,4|5,5,5,5,5)(?![\d,])/;
   }
   if (/PHP Falsy Index/i.test(questionTitle)) {
     return /=== false/;
@@ -107,42 +107,56 @@ test.describe("The Trial — Full End-to-End Flow", () => {
     const candidatePage = await candidateContext.newPage();
 
     try {
-      // 1. Admin login
+      // 1. Admin login (verifies default Bahasa Indonesia + live ID / EN toggle)
       await adminPage.goto("/admin/login");
+      await expect(
+        adminPage.getByRole("button", { name: "Masuk Konsol Proctor" })
+      ).toBeVisible();
+      await adminPage.getByRole("button", { name: "EN", exact: true }).click();
+      await expect(
+        adminPage.getByRole("button", { name: "Enter Proctor Console" })
+      ).toBeVisible();
+      await adminPage.getByRole("button", { name: "ID", exact: true }).click();
+      await expect(
+        adminPage.getByRole("button", { name: "Masuk Konsol Proctor" })
+      ).toBeVisible();
+
       await adminPage.locator("#admin-password").fill(adminPassword);
-      await adminPage.getByRole("button", { name: "Enter Proctor Console" }).click();
+      await adminPage.getByRole("button", { name: "Masuk Konsol Proctor" }).click();
       await adminPage.waitForURL("**/admin");
       await expect(
-        adminPage.getByRole("heading", { name: "Examination Batches" })
+        adminPage.getByRole("heading", { name: "Daftar Batch Ujian" })
       ).toBeVisible();
 
       // 2. Create batch
-      await adminPage.getByRole("button", { name: "New Batch" }).click();
+      await adminPage.getByRole("button", { name: "Batch Baru" }).click();
       await adminPage
-        .getByPlaceholder("e.g. Fullstack Cohort — Wave Alpha")
+        .getByPlaceholder("cth. Seleksi Magang Programmer — Gelombang 1")
         .fill(batchTitle);
       await adminPage
-        .getByPlaceholder("e.g. Technical Screening Arena — 15m Timed")
-        .fill("Playwright Full-Stack Verification");
+        .getByPlaceholder("cth. Arena Seleksi Teknis — Durasi 15 Menit")
+        .fill("Verifikasi Full-Stack Playwright");
       await adminPage
-        .getByPlaceholder("auto-generated if blank (letters, numbers, hyphens)")
+        .getByPlaceholder("dibuat otomatis jika kosong (huruf, angka, tanda hubung)")
         .fill(batchSlug);
-      await adminPage.getByRole("button", { name: "Create Batch" }).click();
+      await adminPage
+        .getByRole("button", { name: "Buat Batch", exact: true })
+        .click();
 
       const batchCard = adminPage.locator("article", { hasText: batchTitle });
       await expect(batchCard).toBeVisible();
 
       // 3. Import candidate and read generated token
-      await batchCard.getByRole("link", { name: "Participants" }).click();
+      await batchCard.getByRole("link", { name: "Peserta", exact: true }).click();
       await adminPage.waitForURL(/\/admin\/batches\/\d+\/participants/);
 
       await adminPage
         .locator("textarea")
         .fill(`name,email,affiliation\n${candidateName},${candidateEmail},QA Track`);
       await adminPage
-        .getByRole("button", { name: "Import & Issue Tokens" })
+        .getByRole("button", { name: "Impor & Terbitkan Token" })
         .click();
-      await expect(adminPage.getByText("Created: 1")).toBeVisible();
+      await expect(adminPage.getByText("Dibuat: 1")).toBeVisible();
 
       const candidateRow = adminPage.locator("tbody tr", {
         hasText: candidateEmail,
@@ -152,52 +166,52 @@ test.describe("The Trial — Full End-to-End Flow", () => {
       expect(tokenCode).toMatch(/^TRIAL-[A-Z0-9]+-[A-Z0-9]+$/);
 
       // 4. Admin opens Lobby
-      await adminPage.getByRole("link", { name: "Live Control Room" }).click();
+      await adminPage.getByRole("link", { name: "Ruang Kontrol Live" }).click();
       await adminPage.waitForURL(/\/admin\/batches\/\d+\/live/);
-      await adminPage.getByRole("button", { name: "Open Lobby" }).click();
+      await adminPage.getByRole("button", { name: "Buka Lobby" }).click();
       await expect(
-        adminPage.getByRole("button", { name: "START TRIAL" })
+        adminPage.getByRole("button", { name: "MULAI UJIAN" })
       ).toBeVisible();
 
       // 5. Candidate joins with token and verifies Lobby readiness + fullscreen handling
       await candidatePage.goto("/join");
       await candidatePage.locator("#candidate-token").fill(tokenCode);
       await candidatePage
-        .getByRole("button", { name: "Verify & Enter Lobby" })
+        .getByRole("button", { name: "Verifikasi & Masuk Lobby" })
         .click();
       await candidatePage.waitForURL("**/lobby");
 
       await expect(
-        candidatePage.getByRole("heading", { name: `Welcome, ${candidateName}` })
+        candidatePage.getByRole("heading", { name: `Selamat datang, ${candidateName}` })
       ).toBeVisible();
-      await expect(candidatePage.getByText("READY", { exact: true })).toBeVisible({
+      await expect(candidatePage.getByText("SIAP", { exact: true })).toBeVisible({
         timeout: 25_000,
       });
       await expect(
-        candidatePage.getByText("VERIFIED", { exact: true })
+        candidatePage.getByText("TERVERIFIKASI", { exact: true })
       ).toBeVisible();
 
       const fullscreenBtn = candidatePage.getByRole("button", {
-        name: "Enter Fullscreen",
+        name: "Aktifkan Fullscreen",
       });
       if (await fullscreenBtn.isVisible().catch(() => false)) {
         await fullscreenBtn.click();
         await expect(
-          candidatePage.getByText(/ACTIVE|Fullscreen request was declined|FALLBACK/)
+          candidatePage.getByText(/AKTIF|Permintaan Fullscreen ditolak|FALLBACK/)
         ).toBeVisible();
       } else {
-        await expect(candidatePage.getByText(/ACTIVE|FALLBACK/)).toBeVisible();
+        await expect(candidatePage.getByText(/AKTIF|FALLBACK/)).toBeVisible();
       }
 
       // 6. Admin starts trial -> Candidate enters /arena
-      await adminPage.getByRole("button", { name: "START TRIAL" }).click();
+      await adminPage.getByRole("button", { name: "MULAI UJIAN" }).click();
       await expect(
-        adminPage.getByRole("button", { name: "+1 min" })
+        adminPage.getByRole("button", { name: "+1 mnt" })
       ).toBeVisible();
 
       await candidatePage.waitForURL("**/arena", { timeout: 20_000 });
       await expect(
-        candidatePage.getByText(/STAGE 01 · QUESTION 1 OF 5/)
+        candidatePage.getByText(/BABAK 01 · SOAL 1 DARI 5/)
       ).toBeVisible();
 
       // 7. Candidate completes Stage 1 (5 questions)
@@ -209,7 +223,7 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         }
         await expect(
           candidatePage.getByText(
-            new RegExp(`STAGE 01 · QUESTION ${idx + 1} OF 5`)
+            new RegExp(`BABAK 01 · SOAL ${idx + 1} DARI 5`)
           )
         ).toBeVisible();
 
@@ -223,17 +237,17 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         await optionBtn.click();
       }
 
-      await expect(candidatePage.getByText("5/5 answered")).toBeVisible();
+      await expect(candidatePage.getByText("5/5 terjawab")).toBeVisible();
       await candidatePage
-        .getByRole("button", { name: /Lock Stage 1 & Advance to Stage 2/ })
+        .getByRole("button", { name: /Kunci Babak 1 & Lanjut ke Babak 2/ })
         .click();
       await candidatePage
-        .getByRole("button", { name: "Confirm & Proceed" })
+        .getByRole("button", { name: "Konfirmasi & Lanjut" })
         .click();
 
       // 8. Candidate executes live SQL in Stage 2 (sql.js) & submits
       await expect(
-        candidatePage.getByText(/STAGE 02 · QUERY 1 OF 2/)
+        candidatePage.getByText(/BABAK 02 · QUERY 1 DARI 2/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
@@ -255,11 +269,11 @@ HAVING COUNT(*) >= ${minVisits}
 ORDER BY total_revenue DESC, d.department ASC`;
 
       await candidatePage
-        .getByPlaceholder("Write your SELECT query here...")
+        .getByPlaceholder("Tulis query SELECT Anda di sini...")
         .fill(sqlQuery1);
-      await candidatePage.getByRole("button", { name: /Run Query/ }).click();
+      await candidatePage.getByRole("button", { name: /Jalankan Query/ }).click();
       await expect(
-        candidatePage.getByText(/\d+ rows? · \d+ms/)
+        candidatePage.getByText(/\d+ baris · \d+ms/)
       ).toBeVisible({ timeout: 20_000 });
       await expect(
         candidatePage.locator("table thead th", { hasText: "department" })
@@ -267,7 +281,7 @@ ORDER BY total_revenue DESC, d.department ASC`;
 
       await candidatePage.getByRole("button", { name: /^SQL 2/ }).click();
       await expect(
-        candidatePage.getByText(/STAGE 02 · QUERY 2 OF 2/)
+        candidatePage.getByText(/BABAK 02 · QUERY 2 DARI 2/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
@@ -289,131 +303,131 @@ WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = '${targetSe
 ORDER BY v.fee_idr DESC, v.id ASC`;
 
       await candidatePage
-        .getByPlaceholder("Write your SELECT query here...")
+        .getByPlaceholder("Tulis query SELECT Anda di sini...")
         .fill(sqlQuery2);
-      await candidatePage.getByRole("button", { name: /Run Query/ }).click();
+      await candidatePage.getByRole("button", { name: /Jalankan Query/ }).click();
       await expect(
-        candidatePage.getByText(/\d+ rows? · \d+ms/)
+        candidatePage.getByText(/\d+ baris · \d+ms/)
       ).toBeVisible({ timeout: 20_000 });
       await expect(
         candidatePage.locator("table thead th", { hasText: "patient_name" })
       ).toBeVisible();
 
       await candidatePage
-        .getByRole("button", { name: /Lock Stage 2 & Advance to Stage 3/ })
+        .getByRole("button", { name: /Kunci Babak 2 & Lanjut ke Babak 3/ })
         .click();
       await candidatePage
-        .getByRole("button", { name: "Confirm & Proceed" })
+        .getByRole("button", { name: "Konfirmasi & Lanjut" })
         .click();
 
       // 9. Candidate debugs Stage 3 in Web Worker + completes 45s Defense + Final Submit
       await expect(
-        candidatePage.getByText(/STAGE 03 · TASK 1 OF 2/)
+        candidatePage.getByText(/TAHAP 03 · TUGAS 1 DARI 2/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
       await candidatePage.locator("textarea").fill(FIXED_PAGINATE_VISITS);
       await candidatePage
-        .getByRole("button", { name: /Run Sample Tests/ })
+        .getByRole("button", { name: /Jalankan Uji Contoh/ })
         .click();
-      await expect(candidatePage.getByText("2/2 passed")).toBeVisible({
+      await expect(candidatePage.getByText("2/2 lulus")).toBeVisible({
         timeout: 10_000,
       });
 
       await candidatePage
-        .getByRole("button", { name: /Lock Code & Start 45s Defense/ })
+        .getByRole("button", { name: /Kunci Kode & Mulai Defense 45 dtk/ })
         .click();
       await expect(
-        candidatePage.getByText(/Rapid Code Defense · Text Only/)
+        candidatePage.getByText(/Rapid Code Defense · Khusus Teks/)
       ).toBeVisible();
       await candidatePage
         .locator("button", { hasText: /Array\.prototype\.sort memutasi/ })
         .click();
       await candidatePage
-        .getByRole("button", { name: "Confirm Defense Answer" })
+        .getByRole("button", { name: "Konfirmasi Jawaban Defense" })
         .click();
       await expect(
-        candidatePage.getByText(/Defense recorded: Option/)
+        candidatePage.getByText(/Defense tersimpan: Opsi/)
       ).toBeVisible();
 
       await candidatePage.getByRole("button", { name: /^Debug 2/ }).click();
       await expect(
-        candidatePage.getByText(/STAGE 03 · TASK 2 OF 2/)
+        candidatePage.getByText(/TAHAP 03 · TUGAS 2 DARI 2/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
       await candidatePage.locator("textarea").fill(FIXED_NORMALIZE_TRIAGE);
       await candidatePage
-        .getByRole("button", { name: /Run Sample Tests/ })
+        .getByRole("button", { name: /Jalankan Uji Contoh/ })
         .click();
-      await expect(candidatePage.getByText("2/2 passed")).toBeVisible({
+      await expect(candidatePage.getByText("2/2 lulus")).toBeVisible({
         timeout: 10_000,
       });
 
       await candidatePage
-        .getByRole("button", { name: /Lock Code & Start 45s Defense/ })
+        .getByRole("button", { name: /Kunci Kode & Mulai Defense 45 dtk/ })
         .click();
       await expect(
-        candidatePage.getByText(/Rapid Code Defense · Text Only/)
+        candidatePage.getByText(/Rapid Code Defense · Khusus Teks/)
       ).toBeVisible();
       await candidatePage
         .locator("button", { hasText: /angka 0 bersifat falsy/ })
         .click();
       await candidatePage
-        .getByRole("button", { name: "Confirm Defense Answer" })
+        .getByRole("button", { name: "Konfirmasi Jawaban Defense" })
         .click();
       await expect(
-        candidatePage.getByText(/Defense recorded: Option/)
+        candidatePage.getByText(/Defense tersimpan: Opsi/)
       ).toBeVisible();
 
       await candidatePage
-        .getByRole("button", { name: "Submit Final Examination" })
+        .getByRole("button", { name: "Kirim Ujian Akhir" })
         .click();
       await candidatePage
-        .getByRole("button", { name: "Confirm Final Submit" })
+        .getByRole("button", { name: "Konfirmasi Kirim Akhir" })
         .click();
 
       await candidatePage.waitForURL("**/submitted", { timeout: 20_000 });
       await expect(
-        candidatePage.getByRole("heading", { name: "Examination Submitted" })
+        candidatePage.getByRole("heading", { name: "Ujian Telah Dikirim" })
       ).toBeVisible();
-      await expect(candidatePage.getByText("RECEIPT CONFIRMED")).toBeVisible();
+      await expect(candidatePage.getByText("TANDA TERIMA SAH")).toBeVisible();
 
       // 10. Admin ends trial, checks Top Clean Leaderboard, and opens Code Replay player
-      await adminPage.getByRole("button", { name: "End Trial" }).click();
-      await adminPage.getByRole("button", { name: "Confirm End" }).click();
+      await adminPage.getByRole("button", { name: "Akhiri Ujian" }).click();
+      await adminPage.getByRole("button", { name: "Konfirmasi Akhiri" }).click();
       await adminPage
-        .getByRole("link", { name: "View Ranked Results" })
+        .getByRole("link", { name: "Lihat Hasil Peringkat" })
         .click();
       await adminPage.waitForURL(/\/admin\/batches\/\d+\/results/);
 
-      await adminPage.getByRole("button", { name: "Top 10 Clean" }).click();
+      await adminPage.getByRole("button", { name: "10 Besar Bersih" }).click();
       const resultRow = adminPage.locator("tbody tr", {
         hasText: candidateEmail,
       });
       await expect(resultRow).toBeVisible();
       await expect(resultRow).toContainText("100.0");
-      await expect(resultRow).toContainText("Clean");
+      await expect(resultRow).toContainText("Bersih");
 
-      await resultRow.getByRole("button", { name: "Deep Dive" }).click();
+      await resultRow.getByRole("button", { name: "Inspeksi" }).click();
       const dialog = adminPage.getByRole("dialog");
       await expect(dialog).toBeVisible();
       await expect(dialog.getByText(candidateName)).toBeVisible();
       await expect(
-        dialog.getByLabel("Replay timeline scrubber")
+        dialog.getByLabel("Penggeser lini masa replay")
       ).toBeVisible();
-      await expect(dialog.getByText(/Events \d+\/[1-9]\d*/)).toBeVisible();
+      await expect(dialog.getByText(/Event \d+\/[1-9]\d*/)).toBeVisible();
 
       const playButton = dialog.getByRole("button", {
-        name: "Play",
+        name: "Putar",
         exact: true,
       });
       await expect(playButton).toBeEnabled();
       await playButton.click();
-      await expect(dialog.getByText(/Events [1-9]\d*\/[1-9]\d*/)).toBeVisible();
+      await expect(dialog.getByText(/Event [1-9]\d*\/[1-9]\d*/)).toBeVisible();
 
       await dialog
-        .getByRole("button", { name: "Close deep dive drawer" })
+        .getByRole("button", { name: "Tutup panel inspeksi" })
         .click();
       await expect(dialog).toBeHidden();
     } finally {
