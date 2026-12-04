@@ -22,7 +22,11 @@ export const createBatchSchema = z.object({
     .max(120)
     .regex(/^[a-z0-9-]+$/i, "Slug must contain only letters, numbers, and hyphens")
     .optional(),
-  durationSeconds: z.number().int().min(60).max(7200).optional().default(900),
+  durationSeconds: z.number().int().min(60).max(7200).optional().default(1500),
+  questionBankPreset: z
+    .enum(["intern_fullstack_ai_v2", "legacy_clinic_v1"])
+    .optional()
+    .default("intern_fullstack_ai_v2"),
   cloneFromBatchId: z.number().int().positive().optional(),
 });
 
@@ -63,7 +67,7 @@ export const bulkParticipantsSchema = z
 const paramValueSchema = z.union([z.string().max(120), z.number().finite()]);
 const paramsRecordSchema = z.record(z.string().min(1).max(64), paramValueSchema);
 
-const choiceIdSchema = z.enum(["A", "B", "C", "D"]);
+const choiceIdSchema = z.enum(["A", "B", "C", "D", "E", "F"]);
 
 const stage1OptionSchema = z.object({
   id: choiceIdSchema,
@@ -75,10 +79,22 @@ const stage1VariantSchema = z.object({
   answerOption: choiceIdSchema,
 });
 
-function hasUniqueFourChoices(options: ReadonlyArray<{ id: ChoiceId }>): boolean {
-  if (options.length !== 4) return false;
+function hasValidChoiceSet(options: ReadonlyArray<{ id: ChoiceId }>): boolean {
   const ids = new Set(options.map((o) => o.id));
-  return ids.size === 4 && ids.has("A") && ids.has("B") && ids.has("C") && ids.has("D");
+  if (options.length === 4 && ids.size === 4) {
+    return ids.has("A") && ids.has("B") && ids.has("C") && ids.has("D");
+  }
+  if (options.length === 6 && ids.size === 6) {
+    return (
+      ids.has("A") &&
+      ids.has("B") &&
+      ids.has("C") &&
+      ids.has("D") &&
+      ids.has("E") &&
+      ids.has("F")
+    );
+  }
+  return false;
 }
 
 export const questionUpdateSchema = z
@@ -94,12 +110,29 @@ export const questionUpdateSchema = z
     language: z.enum(["javascript", "php", "html-css"]).optional(),
     options: z
       .array(stage1OptionSchema)
-      .length(4)
-      .refine(hasUniqueFourChoices, { message: "Options must include unique IDs A, B, C, and D" })
+      .min(4)
+      .max(6)
+      .refine(hasValidChoiceSet, {
+        message: "Options must include unique IDs A–D (4) or A–F (6)",
+      })
       .optional(),
     variantPool: z.array(stage1VariantSchema).min(1).max(20).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.options && data.variantPool) {
+      const validIds = new Set(data.options.map((o) => o.id));
+      for (const [idx, v] of data.variantPool.entries()) {
+        if (!validIds.has(v.answerOption)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["variantPool", idx, "answerOption"],
+            message: `Answer option "${v.answerOption}" is not present in options`,
+          });
+        }
+      }
+    }
+  });
 
 export const questionCreateStage1Schema = z
   .object({
@@ -113,11 +146,26 @@ export const questionCreateStage1Schema = z
     isActive: z.boolean().optional().default(true),
     options: z
       .array(stage1OptionSchema)
-      .length(4)
-      .refine(hasUniqueFourChoices, { message: "Options must include unique IDs A, B, C, and D" }),
+      .min(4)
+      .max(6)
+      .refine(hasValidChoiceSet, {
+        message: "Options must include unique IDs A–D (4) or A–F (6)",
+      }),
     variantPool: z.array(stage1VariantSchema).min(1).max(20),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    const validIds = new Set(data.options.map((o) => o.id));
+    for (const [idx, v] of data.variantPool.entries()) {
+      if (!validIds.has(v.answerOption)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["variantPool", idx, "answerOption"],
+          message: `Answer option "${v.answerOption}" is not present in options`,
+        });
+      }
+    }
+  });
 
 export const participantActionSchema = z.object({
   action: z.enum(["reset_device_lock", "freeze", "unfreeze"]),

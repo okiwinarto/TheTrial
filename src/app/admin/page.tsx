@@ -23,6 +23,11 @@ import {
 } from "@/components/admin/admin-utils";
 import { useLocale } from "@/components/i18n/LocaleProvider";
 import { getBatchStatusLabel, pickText } from "@/lib/i18n";
+import {
+  DEFAULT_QUESTION_BANK_PRESET,
+  QUESTION_BANK_PRESETS,
+  type QuestionBankPresetId,
+} from "@/lib/seed/default-questions";
 
 interface BatchItem {
   id: number;
@@ -43,11 +48,13 @@ interface BatchItem {
 }
 
 const DURATION_PRESETS = [
-  { label: "10m", seconds: 600 },
   { label: "15m", seconds: 900 },
   { label: "20m", seconds: 1200 },
+  { label: "25m", seconds: 1500 },
   { label: "30m", seconds: 1800 },
 ] as const;
+
+const DEFAULT_PRESET_SOURCE = `preset:${DEFAULT_QUESTION_BANK_PRESET}`;
 
 /**
  * Proctor Batches Console: list examination batches, create new batches with configurable
@@ -65,14 +72,16 @@ export default function AdminBatchesPage() {
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
   const [slug, setSlug] = useState("");
-  const [durationSeconds, setDurationSeconds] = useState(900);
-  const [cloneFromBatchId, setCloneFromBatchId] = useState<string>("");
+  const [durationSeconds, setDurationSeconds] = useState(1500);
+  const [questionBankSource, setQuestionBankSource] = useState<string>(
+    DEFAULT_PRESET_SOURCE
+  );
   const [creating, setCreating] = useState(false);
 
   const [editingBatchId, setEditingBatchId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editSubtitle, setEditSubtitle] = useState("");
-  const [editDuration, setEditDuration] = useState(900);
+  const [editDuration, setEditDuration] = useState(1500);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const loadBatches = useCallback(async () => {
@@ -123,10 +132,21 @@ export default function AdminBatchesPage() {
     setSubtitle(source.subtitle);
     setSlug("");
     setDurationSeconds(source.durationSeconds);
-    setCloneFromBatchId(String(source.id));
+    setQuestionBankSource(`clone:${source.id}`);
     setShowCreate(true);
     setNotice(null);
     setError(null);
+  }
+
+  function handleQuestionBankSourceChange(nextSource: string) {
+    setQuestionBankSource(nextSource);
+    if (nextSource.startsWith("preset:")) {
+      const presetId = nextSource.slice(7);
+      const found = QUESTION_BANK_PRESETS.find((p) => p.id === presetId);
+      if (found) {
+        setDurationSeconds(found.defaultDurationSeconds);
+      }
+    }
   }
 
   function startEditingBatch(batch: BatchItem) {
@@ -148,10 +168,16 @@ export default function AdminBatchesPage() {
     const payload: Record<string, unknown> = {
       title: title.trim(),
       subtitle: subtitle.trim(),
-      durationSeconds: Number(durationSeconds) || 900,
+      durationSeconds: Number(durationSeconds) || 1500,
     };
     if (slug.trim()) payload.slug = slug.trim();
-    if (cloneFromBatchId) payload.cloneFromBatchId = Number(cloneFromBatchId);
+    if (questionBankSource.startsWith("clone:")) {
+      payload.cloneFromBatchId = Number(questionBankSource.slice(6));
+    } else if (questionBankSource.startsWith("preset:")) {
+      payload.questionBankPreset = questionBankSource.slice(
+        7
+      ) as QuestionBankPresetId;
+    }
 
     const res = await adminFetchJson<{
       batch: BatchItem;
@@ -178,8 +204,8 @@ export default function AdminBatchesPage() {
     setTitle("");
     setSubtitle("");
     setSlug("");
-    setDurationSeconds(900);
-    setCloneFromBatchId("");
+    setDurationSeconds(1500);
+    setQuestionBankSource(DEFAULT_PRESET_SOURCE);
     setNotice(
       pickText(
         locale,
@@ -271,7 +297,8 @@ export default function AdminBatchesPage() {
               type="button"
               onClick={() => {
                 setShowCreate((prev) => !prev);
-                setCloneFromBatchId("");
+                setQuestionBankSource(DEFAULT_PRESET_SOURCE);
+                setDurationSeconds(1500);
               }}
               className="inline-flex items-center gap-1.5 rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] transition-opacity hover:opacity-90"
             >
@@ -309,12 +336,27 @@ export default function AdminBatchesPage() {
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                {cloneFromBatchId
-                  ? t(`Duplikasi Batch #${cloneFromBatchId}`, `Clone Batch #${cloneFromBatchId}`)
+                {questionBankSource.startsWith("clone:")
+                  ? t(
+                      `Duplikasi Batch #${questionBankSource.slice(6)}`,
+                      `Clone Batch #${questionBankSource.slice(6)}`
+                    )
                   : t("Buat Batch Ujian Baru", "Create New Examination Batch")}
               </h2>
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                {t("ISI 9 SOAL STANDAR OTOMATIS", "SEEDS 9 QUESTIONS AUTOMATICALLY")}
+                {(() => {
+                  if (questionBankSource.startsWith("clone:")) {
+                    return t("SALIN BANK SOAL DARI BATCH", "CLONES SOURCE BATCH BANK");
+                  }
+                  const preset =
+                    QUESTION_BANK_PRESETS.find(
+                      (p) => `preset:${p.id}` === questionBankSource
+                    ) ?? QUESTION_BANK_PRESETS[0]!;
+                  return t(
+                    `ISI ${preset.questionCount} SOAL · ${preset.optionCount} OPSI`,
+                    `SEEDS ${preset.questionCount} QUESTIONS · ${preset.optionCount} CHOICES`
+                  );
+                })()}
               </span>
             </div>
 
@@ -345,8 +387,8 @@ export default function AdminBatchesPage() {
                   value={subtitle}
                   onChange={(e) => setSubtitle(e.target.value)}
                   placeholder={t(
-                    "cth. Arena Seleksi Teknis — Durasi 15 Menit",
-                    "e.g. Technical Screening Arena — 15m Timed"
+                    "cth. Arena Seleksi Teknis — Durasi 25 Menit",
+                    "e.g. Technical Screening Arena — 25m Timed"
                   )}
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
@@ -404,18 +446,18 @@ export default function AdminBatchesPage() {
                 {t("Sumber Bank Soal", "Question Bank Source")}
               </label>
               <select
-                value={cloneFromBatchId}
-                onChange={(e) => setCloneFromBatchId(e.target.value)}
+                value={questionBankSource}
+                onChange={(e) => handleQuestionBankSourceChange(e.target.value)}
                 className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
               >
-                <option value="">
-                  {t(
-                    "Bank Standar 9 Soal (5 Pilihan Ganda · 2 Query SQL · 2 Debug JS)",
-                    "Canonical 9-Question Default Bank (5 MC · 2 SQL · 2 JS Debug)"
-                  )}
-                </option>
+                {QUESTION_BANK_PRESETS.map((preset) => (
+                  <option key={preset.id} value={`preset:${preset.id}`}>
+                    {t(preset.labelId, preset.labelEn)} —{" "}
+                    {t(preset.summaryId, preset.summaryEn)}
+                  </option>
+                ))}
                 {batches.map((b) => (
-                  <option key={b.id} value={String(b.id)}>
+                  <option key={b.id} value={`clone:${b.id}`}>
                     {t("Salin soal dari", "Clone questions from")} #{b.id} — {b.title} (
                     {b.questionCount} {t("soal", "questions")})
                   </option>

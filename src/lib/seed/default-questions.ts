@@ -1,6 +1,58 @@
 export type QuestionLanguage = "javascript" | "php" | "html-css" | "sql";
 export type QuestionType = "mc_bug_spot" | "sql_query" | "js_debug_defense";
-export type ChoiceId = "A" | "B" | "C" | "D";
+export type ChoiceId = "A" | "B" | "C" | "D" | "E" | "F";
+export const ALL_CHOICE_IDS: readonly ChoiceId[] = ["A", "B", "C", "D", "E", "F"];
+
+export function isChoiceId(value: unknown): value is ChoiceId {
+  return (
+    value === "A" ||
+    value === "B" ||
+    value === "C" ||
+    value === "D" ||
+    value === "E" ||
+    value === "F"
+  );
+}
+
+export type QuestionBankPresetId = "intern_fullstack_ai_v2" | "legacy_clinic_v1";
+export const DEFAULT_QUESTION_BANK_PRESET: QuestionBankPresetId =
+  "intern_fullstack_ai_v2";
+
+export interface QuestionBankPresetMeta {
+  id: QuestionBankPresetId;
+  questionCount: number;
+  optionCount: number;
+  defaultDurationSeconds: number;
+  labelId: string;
+  labelEn: string;
+  summaryId: string;
+  summaryEn: string;
+}
+
+export const QUESTION_BANK_PRESETS: readonly QuestionBankPresetMeta[] = [
+  {
+    id: "intern_fullstack_ai_v2",
+    questionCount: 12,
+    optionCount: 6,
+    defaultDurationSeconds: 1500,
+    labelId:
+      "Bank Soal Magang Fullstack & AI (12 Soal · 6 Opsi A–F · 25 Menit — Default)",
+    labelEn:
+      "Intern Fullstack & AI Question Bank (12 Questions · 6 Options A–F · 25m — Default)",
+    summaryId: "7 PG Kanvas (35p) · 3 SQL Klinik (30p) · 2 Debug AI + Defense (35p)",
+    summaryEn: "7 Canvas MC (35p) · 3 Clinic SQL (30p) · 2 AI Debug + Defense (35p)",
+  },
+  {
+    id: "legacy_clinic_v1",
+    questionCount: 9,
+    optionCount: 4,
+    defaultDurationSeconds: 900,
+    labelId: "Bank Soal Klinik Lama (9 Soal · 4 Opsi A–D · 15 Menit)",
+    labelEn: "Legacy Clinic Bank (9 Questions · 4 Options A–D · 15m)",
+    summaryId: "5 PG Kanvas (25p) · 2 SQL Klinik (35p) · 2 Debug JS + Defense (40p)",
+    summaryEn: "5 Canvas MC (25p) · 2 Clinic SQL (35p) · 2 JS Debug + Defense (40p)",
+  },
+];
 
 export interface QuestionOptionTemplate {
   id: ChoiceId;
@@ -206,12 +258,12 @@ const CLINIC_SCHEMA_SUMMARY: ClinicSchemaColumnSummary[] = [
 ];
 
 /**
- * Returns the canonical 9-question (100-point) pre-seeded question bank for a new batch:
- * - Stage 1: 5 questions x 5 pts = 25 pts (JS, PHP, HTML/CSS, JS reference, Algorithm)
- * - Stage 2: 2 SQL queries x 17.5 pts = 35 pts (clinic operational dataset)
- * - Stage 3: 2 JS pure-logic debugging + 45s Rapid Code Defense x 20 pts = 40 pts
+ * Legacy 9-question (100-point, 4-option A-D) bank preserved as an optional preset:
+ * - Stage 1: 5 questions x 5 pts = 25 pts
+ * - Stage 2: 2 SQL queries x 17.5 pts = 35 pts
+ * - Stage 3: 2 JS debugging + 45s Defense x 20 pts = 40 pts
  */
-export function getDefaultBatchQuestions(): SeedQuestionInput[] {
+export function getLegacyClinicBatchQuestions(): SeedQuestionInput[] {
   return [
     // =========================================================================
     // STAGE 1: Rapid Code Reading & Bug Spot (5 x 5 pts = 25 pts)
@@ -1029,4 +1081,1098 @@ export function getDefaultBatchQuestions(): SeedQuestionInput[] {
       },
     },
   ];
+}
+
+/**
+ * Default 12-question (100-point, 6-option A-F) question bank tailored for IT Programmer Intern
+ * candidates covering Web Fullstack fundamentals and Vibe Coding / AI Code Review:
+ * - Stage 1: 7 Canvas MC questions x 5 pts = 35 pts (6 options A-F)
+ * - Stage 2: 3 Clinic SQL queries x 10 pts = 30 pts
+ * - Stage 3: 2 JS debugging + 45s Rapid Code Defense (6 options A-F) x 17.5 pts = 35 pts
+ */
+export function getInternFullstackAiQuestions(): SeedQuestionInput[] {
+  return [
+    // =========================================================================
+    // STAGE 1: Web Fullstack + Vibe Coding / AI Code Review (7 x 5 pts = 35 pts)
+    // =========================================================================
+    {
+      stage: 1,
+      orderIndex: 1,
+      type: "mc_bug_spot",
+      title: "Audit Kode AI: Celah SQL Injection pada Pencarian Pasien",
+      promptTemplate:
+        "Sebuah AI assistant menghasilkan endpoint PHP di atas untuk mencari data pasien melalui parameter GET '{{PARAM}}'. Apa risiko keamanan paling kritis pada kode tersebut dan perbaikan yang benar?",
+      codeTemplate: [
+        "<?php",
+        "$keyword = $_GET['{{PARAM}}'] ?? '';",
+        "$sql = \"SELECT mrn, full_name FROM patients WHERE full_name LIKE '%\" . $keyword . \"%'\";",
+        "$rows = $pdo->query($sql)->fetchAll();",
+        "echo json_encode($rows);",
+      ].join("\n"),
+      points: 5,
+      isActive: true,
+      config: {
+        stage: 1,
+        language: "php",
+        options: [
+          {
+            id: "A",
+            labelTemplate:
+              "Rentan SQL Injection karena input '{{PARAM}}' digabung langsung ke string SQL; perbaiki dengan prepared statement ($pdo->prepare + parameter binding)",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "Rentan Cross-Site Request Forgery (CSRF) karena menggunakan $_GET; cukup ganti menjadi $_POST",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "Rentan memory leak karena fetchAll() tidak memanggil $pdo->close(); cukup tambahkan unset($pdo)",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "Aman dari SQL Injection selama json_encode() dipanggil sebelum echo",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Bug hanya muncul jika kolom full_name bernilai NULL; ubah LIKE menjadi operator =",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Cukup tambahkan htmlspecialchars($keyword) sebelum query agar aman dari manipulasi SQL",
+          },
+        ],
+        variantPool: [
+          { params: { PARAM: "q" }, answerOption: "A" },
+          { params: { PARAM: "nama" }, answerOption: "A" },
+          { params: { PARAM: "search" }, answerOption: "A" },
+        ],
+      },
+    },
+    {
+      stage: 1,
+      orderIndex: 2,
+      type: "mc_bug_spot",
+      title: "Vibe Coding & Keamanan Frontend: Kebocoran API Key AI",
+      promptTemplate:
+        "Saat melakukan vibe coding aplikasi Next.js, AI menaruh kode pemanggilan API pihak ketiga di komponen Client dengan variabel '{{ENV_KEY}}'. Mengapa praktik ini berbahaya dan bagaimana memperbaikinya?",
+      codeTemplate: [
+        '"use client";',
+        "export async function generateSummary(text) {",
+        "  const apiKey = process.env.{{ENV_KEY}};",
+        "  const res = await fetch('https://api.provider-ai.test/v1/chat', {",
+        "    method: 'POST',",
+        "    headers: { Authorization: `Bearer ${apiKey}` },",
+        "    body: JSON.stringify({ prompt: text }),",
+        "  });",
+        "  return res.json();",
+        "}",
+      ].join("\n"),
+      points: 5,
+      isActive: true,
+      config: {
+        stage: 1,
+        language: "javascript",
+        options: [
+          {
+            id: "A",
+            labelTemplate:
+              "Variabel berawalan NEXT_PUBLIC_ ikut dibundel ke browser sehingga API key dapat dicuri siapa saja; pindahkan panggilan API ke backend Route Handler menggunakan env server",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "Kode sudah aman karena .env tidak pernah terbaca di JavaScript sisi klien",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "Berbahaya hanya jika memakai template literal; ganti `Bearer ${apiKey}` menjadi konkatenasi string '+'",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "Cukup encoding apiKey dengan btoa() di client agar tidak terlihat di Network tab",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Ganti method POST menjadi GET agar header Authorization tidak dikirim lewat body",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Simpan API key tersebut di localStorage browser pada saat login pertama",
+          },
+        ],
+        variantPool: [
+          { params: { ENV_KEY: "NEXT_PUBLIC_AI_API_KEY" }, answerOption: "A" },
+          { params: { ENV_KEY: "NEXT_PUBLIC_OPENAI_KEY" }, answerOption: "A" },
+          { params: { ENV_KEY: "NEXT_PUBLIC_GEMINI_KEY" }, answerOption: "A" },
+        ],
+      },
+    },
+    {
+      stage: 1,
+      orderIndex: 3,
+      type: "mc_bug_spot",
+      title: "Bug Halus Hasil AI: fetch() Tidak Mengecek Status HTTP",
+      promptTemplate:
+        "Fungsi simpan data di atas dihasilkan oleh AI. Jika server API '/api/{{ENDPOINT}}' mengembalikan HTTP {{STATUS}} dengan JSON { error: 'Validasi gagal' }, apa yang sebenarnya terjadi di UI?",
+      codeTemplate: [
+        "async function saveRecord(payload) {",
+        "  try {",
+        "    const res = await fetch('/api/{{ENDPOINT}}', {",
+        "      method: 'POST',",
+        "      body: JSON.stringify(payload),",
+        "    });",
+        "    const data = await res.json();",
+        "    showToast('Data berhasil disimpan');",
+        "    return data;",
+        "  } catch (err) {",
+        "    showError('Gagal menyimpan data');",
+        "  }",
+        "}",
+      ].join("\n"),
+      points: 5,
+      isActive: true,
+      config: {
+        stage: 1,
+        language: "javascript",
+        options: [
+          {
+            id: "A",
+            labelTemplate:
+              "Blok catch tidak terpanggil karena fetch() hanya reject pada network failure, sehingga showToast('Data berhasil disimpan') tetap muncul meski HTTP {{STATUS}}; wajib cek if (!res.ok)",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "fetch() otomatis melempar Error pada status HTTP >= 400 sehingga catch langsung menampilkan 'Gagal menyimpan data'",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "res.json() otomatis mengembalikan null jika status HTTP {{STATUS}}",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "await fetch() mengulang request sebanyak 3 kali secara otomatis sebelum gagal",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Server otomatis menukar method POST menjadi PUT ketika status {{STATUS}} terjadi",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Error berasal dari JSON.stringify karena objek payload harus dikirim sebagai FormData",
+          },
+        ],
+        variantPool: [
+          { params: { ENDPOINT: "patients", STATUS: 400 }, answerOption: "A" },
+          { params: { ENDPOINT: "visits", STATUS: 422 }, answerOption: "A" },
+          { params: { ENDPOINT: "users", STATUS: 500 }, answerOption: "A" },
+        ],
+      },
+    },
+    {
+      stage: 1,
+      orderIndex: 4,
+      type: "mc_bug_spot",
+      title: "Bug Perbandingan Longgar PHP pada Indeks 0 (strpos)",
+      promptTemplate:
+        "Kode PHP di atas memeriksa apakah URL path diawali '{{KEYWORD}}'. Ketika $path bernilai '{{KEYWORD}}/dashboard', mengapa hasilnya justru salah?",
+      codeTemplate: [
+        "<?php",
+        "$path = '{{KEYWORD}}/dashboard';",
+        "$pos = strpos($path, '{{KEYWORD}}');",
+        "if ($pos == false) {",
+        "    echo 'BLOCKED';",
+        "} else {",
+        "    echo 'ALLOWED';",
+        "}",
+      ].join("\n"),
+      points: 5,
+      isActive: true,
+      config: {
+        stage: 1,
+        language: "php",
+        options: [
+          {
+            id: "A",
+            labelTemplate:
+              "Mencetak 'ALLOWED' karena posisi substring ditemukan pada indeks 1",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "Mencetak 'BLOCKED' karena strpos mengembalikan 0 dan perbandingan longgar (0 == false) bernilai true; gunakan === false atau str_starts_with()",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "Terjadi TypeError karena strpos hanya menerima huruf tanpa tanda slash '/'",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "strpos mengembalikan boolean true sehingga blok else yang dijalankan",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Mencetak 'BLOCKED' karena variabel $path harus di-trim() terlebih dahulu",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Perbaikan yang benar adalah mengganti == false menjadi != 0",
+          },
+        ],
+        variantPool: [
+          { params: { KEYWORD: "/admin" }, answerOption: "B" },
+          { params: { KEYWORD: "/api" }, answerOption: "B" },
+          { params: { KEYWORD: "/portal" }, answerOption: "B" },
+        ],
+      },
+    },
+    {
+      stage: 1,
+      orderIndex: 5,
+      type: "mc_bug_spot",
+      title: "Overflow Input Form: box-sizing content-box vs border-box",
+      promptTemplate:
+        "Pada form di dalam kartu selebar {{WIDTH}}px, elemen <input class=\"field\"> melebar keluar melebihi batas kanan kartu. Apa penyebab dan solusi CSS paling tepat?",
+      codeTemplate: [
+        "<style>",
+        "  .card { width: {{WIDTH}}px; padding: 16px; }",
+        "  .field {",
+        "    box-sizing: content-box;",
+        "    width: 100%;",
+        "    padding: 12px;",
+        "    border: 2px solid #334155;",
+        "  }",
+        "</style>",
+      ].join("\n"),
+      points: 5,
+      isActive: true,
+      config: {
+        stage: 1,
+        language: "html-css",
+        options: [
+          {
+            id: "A",
+            labelTemplate:
+              "Pada content-box, padding (24px) dan border (4px) ditambahkan di luar width: 100%; ubah menjadi box-sizing: border-box",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "Atribut width: 100% harus diubah menjadi width: 100vw agar pas di dalam kartu",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "Tambahkan position: absolute pada .field agar ukurannya mengikuti .card",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "Border tidak pernah memengaruhi lebar elemen, masalah hanya berasal dari font-size",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Ubah display: block pada .card menjadi display: inline",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Hapus unit px pada padding .card agar browser menghitung ulang persentase",
+          },
+        ],
+        variantPool: [
+          { params: { WIDTH: 320 }, answerOption: "A" },
+          { params: { WIDTH: 400 }, answerOption: "A" },
+          { params: { WIDTH: 480 }, answerOption: "A" },
+        ],
+      },
+    },
+    {
+      stage: 1,
+      orderIndex: 6,
+      type: "mc_bug_spot",
+      title: "Etika & Keamanan Vibe Coding: Data Sensitif & Verifikasi Output AI",
+      promptTemplate:
+        "Seorang programmer magang mendapat tugas memperbaiki bug pada modul yang memproses {{CONTEXT}}. Bagaimana alur kerja AI / vibe coding yang paling aman dan profesional?",
+      codeTemplate: [
+        "// Skenario Alur Kerja Magang:",
+        "// Target modul : {{CONTEXT}}",
+        "// Alat bantu   : AI Coding Assistant publik",
+        "// Pertanyaan   : Langkah mana yang wajib diterapkan sebelum commit?",
+      ].join("\n"),
+      points: 5,
+      isActive: true,
+      config: {
+        stage: 1,
+        language: "javascript",
+        options: [
+          {
+            id: "A",
+            labelTemplate:
+              "Gunakan data dummy/anonim saat menyusun prompt AI, review manual logika & keamanannya (auth, validasi, edge case), lalu jalankan test sebelum commit",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "Salin langsung potongan {{CONTEXT}} dan file .env produksi ke prompt AI agar AI memberi solusi paling akurat",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "Jika kode hasil AI tidak menampilkan error merah di editor, langsung push ke branch main tanpa test",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "Pasang semua paket npm yang disarankan AI tanpa memeriksa versi, kompatibilitas, maupun npm audit",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Nonaktifkan TypeScript strict dan ESLint agar kode generasi AI lebih cepat lolos build",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Biarkan AI menulis ulang skema database produksi secara otomatis setiap kali ada error kecil",
+          },
+        ],
+        variantPool: [
+          { params: { CONTEXT: "data pasien produksi" }, answerOption: "A" },
+          { params: { CONTEXT: "log transaksi billing" }, answerOption: "A" },
+          { params: { CONTEXT: "rekam medis kunjungan" }, answerOption: "A" },
+        ],
+      },
+    },
+    {
+      stage: 1,
+      orderIndex: 7,
+      type: "mc_bug_spot",
+      title: "Bug Konversi Input Form Hasil AI: Penggabungan String pada Penjumlahan",
+      promptTemplate:
+        "Sebuah komponen form mengambil biaya tindakan dari elemen <input value=\"{{HARGA}}\"> lalu menambahkannya dengan biaya admin {{ADMIN}}. Nilai apa yang tercetak dan bagaimana cara memperbaikinya?",
+      codeTemplate: [
+        "const inputBiaya = '{{HARGA}}'; // berasal dari e.target.value",
+        "const biayaAdmin = {{ADMIN}};",
+        "const totalTagihan = inputBiaya + biayaAdmin;",
+        "console.log(totalTagihan);",
+      ].join("\n"),
+      points: 5,
+      isActive: true,
+      config: {
+        stage: 1,
+        language: "javascript",
+        options: [
+          {
+            id: "A",
+            labelTemplate:
+              "Mencetak angka {{SUM}} karena JavaScript otomatis mengubah string numerik pada operator '+'",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "Terjadi TypeError karena string tidak bisa dioperasikan dengan number",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "Mencetak string '{{CONCAT}}' karena '+' menggabungkan string; konversi input dengan Number(inputBiaya) dan validasi Number.isFinite()",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "Mencetak NaN karena e.target.value perlu diubah dengan JSON.stringify terlebih dahulu",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Perbaikan cukup mengubah biayaAdmin menjadi string '{{ADMIN}}' agar tipe keduanya sama",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Mencetak {{ADMIN}} karena inputBiaya diabaikan jika bertipe string",
+          },
+        ],
+        variantPool: [
+          {
+            params: {
+              HARGA: "150000",
+              ADMIN: 15000,
+              CONCAT: "15000015000",
+              SUM: 165000,
+            },
+            answerOption: "C",
+          },
+          {
+            params: {
+              HARGA: "200000",
+              ADMIN: 25000,
+              CONCAT: "20000025000",
+              SUM: 225000,
+            },
+            answerOption: "C",
+          },
+          {
+            params: {
+              HARGA: "120000",
+              ADMIN: 10000,
+              CONCAT: "12000010000",
+              SUM: 130000,
+            },
+            answerOption: "C",
+          },
+        ],
+      },
+    },
+
+    // =========================================================================
+    // STAGE 2: Live SQL Praktis pada Dataset Klinik (3 x 10 pts = 30 pts)
+    // =========================================================================
+    {
+      stage: 2,
+      orderIndex: 1,
+      type: "sql_query",
+      title: "Filter Daftar Pasien Berdasarkan Kota & Tahun Lahir",
+      promptTemplate: [
+        "Tulis satu query SQL (SELECT) untuk menampilkan daftar pasien dari kota '{{CITY}}' yang lahir pada atau setelah tahun {{MIN_YEAR}} (birth_year >= {{MIN_YEAR}}).",
+        "Tampilkan tepat 3 kolom: mrn, full_name, birth_year.",
+        "Urutkan berdasarkan birth_year DESC, lalu full_name ASC.",
+      ].join(" "),
+      codeTemplate: [
+        "-- Tulis query SELECT Anda di bawah ini",
+        "SELECT",
+        "  mrn,",
+        "  full_name,",
+        "  birth_year",
+        "FROM patients",
+        "-- Lengkapi filter WHERE dan pengurutan ORDER BY",
+      ].join("\n"),
+      points: 10,
+      isActive: true,
+      config: {
+        stage: 2,
+        language: "sql",
+        datasetSchemaSql: CLINIC_DATASET_SQL,
+        schemaSummary: CLINIC_SCHEMA_SUMMARY,
+        expectedColumns: ["mrn", "full_name", "birth_year"],
+        orderMatters: true,
+        variantPool: [
+          {
+            params: { CITY: "Cirebon", MIN_YEAR: 1995 },
+            referenceSqlTemplate:
+              "SELECT mrn, full_name, birth_year FROM patients WHERE city = '{{CITY}}' AND birth_year >= {{MIN_YEAR}} ORDER BY birth_year DESC, full_name ASC",
+          },
+          {
+            params: { CITY: "Bandung", MIN_YEAR: 1980 },
+            referenceSqlTemplate:
+              "SELECT mrn, full_name, birth_year FROM patients WHERE city = '{{CITY}}' AND birth_year >= {{MIN_YEAR}} ORDER BY birth_year DESC, full_name ASC",
+          },
+          {
+            params: { CITY: "Cirebon", MIN_YEAR: 1990 },
+            referenceSqlTemplate:
+              "SELECT mrn, full_name, birth_year FROM patients WHERE city = '{{CITY}}' AND birth_year >= {{MIN_YEAR}} ORDER BY birth_year DESC, full_name ASC",
+          },
+        ],
+      },
+    },
+    {
+      stage: 2,
+      orderIndex: 2,
+      type: "sql_query",
+      title: "Rekap Kunjungan Selesai & Total Biaya per Poli",
+      promptTemplate: [
+        "Tulis satu query SQL (SELECT) untuk menghitung rekap kunjungan berstatus 'completed' mulai tanggal '{{CUTOFF_DATE}}' (visit_date >= '{{CUTOFF_DATE}}').",
+        "Tampilkan tepat 3 kolom: department, total_visits, dan total_revenue (SUM fee_idr).",
+        "Hanya sertakan departemen yang memiliki minimal {{MIN_VISITS}} kunjungan selesai, urutkan berdasarkan total_revenue DESC lalu department ASC.",
+      ].join(" "),
+      codeTemplate: [
+        "-- Tulis query SELECT Anda di bawah ini",
+        "SELECT",
+        "  d.department,",
+        "  COUNT(*) AS total_visits,",
+        "  SUM(v.fee_idr) AS total_revenue",
+        "FROM visits v",
+        "JOIN doctors d ON d.id = v.doctor_id",
+        "-- Lengkapi filter WHERE, GROUP BY, HAVING, dan ORDER BY",
+      ].join("\n"),
+      points: 10,
+      isActive: true,
+      config: {
+        stage: 2,
+        language: "sql",
+        datasetSchemaSql: CLINIC_DATASET_SQL,
+        schemaSummary: CLINIC_SCHEMA_SUMMARY,
+        expectedColumns: ["department", "total_visits", "total_revenue"],
+        orderMatters: true,
+        variantPool: [
+          {
+            params: { CUTOFF_DATE: "2026-10-01", MIN_VISITS: 3 },
+            referenceSqlTemplate:
+              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '{{CUTOFF_DATE}}' GROUP BY d.department HAVING COUNT(*) >= {{MIN_VISITS}} ORDER BY total_revenue DESC, d.department ASC",
+          },
+          {
+            params: { CUTOFF_DATE: "2026-10-15", MIN_VISITS: 3 },
+            referenceSqlTemplate:
+              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '{{CUTOFF_DATE}}' GROUP BY d.department HAVING COUNT(*) >= {{MIN_VISITS}} ORDER BY total_revenue DESC, d.department ASC",
+          },
+          {
+            params: { CUTOFF_DATE: "2026-11-01", MIN_VISITS: 2 },
+            referenceSqlTemplate:
+              "SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue FROM visits v JOIN doctors d ON d.id = v.doctor_id WHERE v.status = 'completed' AND v.visit_date >= '{{CUTOFF_DATE}}' GROUP BY d.department HAVING COUNT(*) >= {{MIN_VISITS}} ORDER BY total_revenue DESC, d.department ASC",
+          },
+        ],
+      },
+    },
+    {
+      stage: 2,
+      orderIndex: 3,
+      type: "sql_query",
+      title: "Laporan Kunjungan Selesai dengan Diagnosis Utama",
+      promptTemplate: [
+        "Tulis satu query SQL (SELECT) untuk menampilkan daftar kunjungan berstatus 'completed' dengan diagnosis utama (diagnoses.is_primary = 1) bertingkat keparahan '{{TARGET_SEVERITY}}' dan biaya kunjungan (visits.fee_idr) >= {{MIN_FEE}}.",
+        "Tampilkan tepat 4 kolom: patient_name, doctor_name, icd_code, fee_idr.",
+        "Urutkan berdasarkan fee_idr DESC, lalu v.id ASC.",
+      ].join(" "),
+      codeTemplate: [
+        "-- Tulis query SELECT Anda di bawah ini",
+        "SELECT",
+        "  p.full_name AS patient_name,",
+        "  d.full_name AS doctor_name,",
+        "  dg.icd_code,",
+        "  v.fee_idr",
+        "FROM visits v",
+        "-- Lengkapi JOIN ke patients, doctors, diagnoses serta WHERE dan ORDER BY",
+      ].join("\n"),
+      points: 10,
+      isActive: true,
+      config: {
+        stage: 2,
+        language: "sql",
+        datasetSchemaSql: CLINIC_DATASET_SQL,
+        schemaSummary: CLINIC_SCHEMA_SUMMARY,
+        expectedColumns: ["patient_name", "doctor_name", "icd_code", "fee_idr"],
+        orderMatters: true,
+        variantPool: [
+          {
+            params: { TARGET_SEVERITY: "severe", MIN_FEE: 220000 },
+            referenceSqlTemplate:
+              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = '{{TARGET_SEVERITY}}' AND v.fee_idr >= {{MIN_FEE}} ORDER BY v.fee_idr DESC, v.id ASC",
+          },
+          {
+            params: { TARGET_SEVERITY: "moderate", MIN_FEE: 180000 },
+            referenceSqlTemplate:
+              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = '{{TARGET_SEVERITY}}' AND v.fee_idr >= {{MIN_FEE}} ORDER BY v.fee_idr DESC, v.id ASC",
+          },
+          {
+            params: { TARGET_SEVERITY: "severe", MIN_FEE: 250000 },
+            referenceSqlTemplate:
+              "SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr FROM visits v JOIN patients p ON p.id = v.patient_id JOIN doctors d ON d.id = v.doctor_id JOIN diagnoses dg ON dg.visit_id = v.id WHERE v.status = 'completed' AND dg.is_primary = 1 AND dg.severity = '{{TARGET_SEVERITY}}' AND v.fee_idr >= {{MIN_FEE}} ORDER BY v.fee_idr DESC, v.id ASC",
+          },
+        ],
+      },
+    },
+
+    // =========================================================================
+    // STAGE 3: Debug Kode Hasil AI + 45s Rapid Code Defense (2 x 17.5 = 35 pts)
+    // =========================================================================
+    {
+      stage: 3,
+      orderIndex: 1,
+      type: "js_debug_defense",
+      title: "Perbaikan Kalkulator Tagihan & Diskon Hasil Vibe Coding",
+      promptTemplate: [
+        "Fungsi calculateCartTotal(items, discountPercent = 0) berikut ditulis cepat oleh AI dan memiliki beberapa bug logika.",
+        "Perbaiki fungsi tersebut agar:",
+        "1) Hanya menghitung item valid: price adalah angka finite >= 0 (catatan: item gratis dengan price === 0 tetap VALID dan dihitung dalam validItems!) serta qty adalah angka finite > 0;",
+        "2) Menghitung subtotal dari penjumlahan (item.price * item.qty) seluruh item valid;",
+        "3) Menjaga discountPercent selalu aman di rentang 0..100 (jika bukan angka finite, anggap 0; jika < 0 anggap 0; jika > 100 anggap 100);",
+        "4) Mengembalikan objek { subtotal, discountAmount, total, validItems } dengan discountAmount = Math.round(subtotal * (safeDiscount / 100)) dan total = subtotal - discountAmount.",
+      ].join(" "),
+      codeTemplate: [
+        "function calculateCartTotal(items, discountPercent = 0) {",
+        "  let subtotal = 0;",
+        "  let validItems = 0;",
+        "",
+        "  for (const item of items) {",
+        "    // BUG 1: falsy check membuang item gratis (price === 0) & meloloskan nilai negatif/string",
+        "    if (!item || !item.price || !item.qty) continue;",
+        "    // BUG 2: lupa mengalikan item.price dengan item.qty",
+        "    subtotal += item.price;",
+        "    validItems += 1;",
+        "  }",
+        "",
+        "  // BUG 3: discountPercent tidak divalidasi/dibatasi di rentang 0..100",
+        "  const discountAmount = Math.round(subtotal * (discountPercent / 100));",
+        "  return {",
+        "    subtotal,",
+        "    discountAmount,",
+        "    total: subtotal - discountAmount,",
+        "    validItems,",
+        "  };",
+        "}",
+      ].join("\n"),
+      points: 17.5,
+      isActive: true,
+      config: {
+        stage: 3,
+        language: "javascript",
+        entryFunctionName: "calculateCartTotal",
+        debuggingPoints: 12.5,
+        defensePoints: 5,
+        sampleTests: [
+          {
+            label: "Menghitung price * qty, menjaga item gratis (0), dan mengabaikan harga negatif",
+            args: [
+              [
+                { name: "Masker", price: 15000, qty: 2 },
+                { name: "Kartu Antrean", price: 0, qty: 1 },
+                { name: "Item Error", price: -5000, qty: 1 },
+              ],
+              10,
+            ],
+            expected: {
+              subtotal: 30000,
+              discountAmount: 3000,
+              total: 27000,
+              validItems: 2,
+            },
+          },
+          {
+            label: "Membatasi diskon > 100 agar total tidak pernah negatif",
+            args: [[{ name: "Modul Web", price: 50000, qty: 2 }], 150],
+            expected: {
+              subtotal: 100000,
+              discountAmount: 100000,
+              total: 0,
+              validItems: 1,
+            },
+          },
+        ],
+        defenseQuestion:
+          "Pada calculateCartTotal, mengapa pemeriksaan `if (!item.price)` dan tidak membatasi `discountPercent` ke rentang 0..100 berbahaya di aplikasi kasir/billing?",
+        defenseOptions: [
+          {
+            id: "A",
+            labelTemplate:
+              "Karena angka 0 bersifat falsy sehingga item gratis terbuang, nilai negatif tetap lolos menjadi angka truthy, dan diskon di luar 0..100 membuat total tagihan negatif atau membengkak",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "Karena operator ! di JavaScript mengubah angka 0 menjadi nilai string '0'",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "Karena Math.round hanya bisa menerima angka diskon kelipatan 10",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "Karena loop for..of secara otomatis melompati properti objek bernilai 0",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Karena subtotal selalu berubah menjadi array jika ada dua item atau lebih",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Karena parameter default discountPercent = 0 memaksa nilai diskon selalu tetap 0",
+          },
+        ],
+        variantPool: [
+          {
+            params: { DEFAULT_DISCOUNT: 10 },
+            defenseAnswerOption: "A",
+            hiddenTests: [
+              {
+                label: "Ignores negative and string prices while keeping price 0 items",
+                args: [
+                  [
+                    { price: 0, qty: 3 },
+                    { price: 20000, qty: 2 },
+                    { price: -100, qty: 2 },
+                    { price: "invalid", qty: 1 },
+                  ],
+                  0,
+                ],
+                expected: {
+                  subtotal: 40000,
+                  discountAmount: 0,
+                  total: 40000,
+                  validItems: 2,
+                },
+              },
+              {
+                label: "Rejects qty <= 0 items cleanly",
+                args: [
+                  [
+                    { price: 10000, qty: 0 },
+                    { price: 10000, qty: -2 },
+                    { price: 25000, qty: 2 },
+                  ],
+                  10,
+                ],
+                expected: {
+                  subtotal: 50000,
+                  discountAmount: 5000,
+                  total: 45000,
+                  validItems: 1,
+                },
+              },
+              {
+                label: "Clamps negative discountPercent to 0",
+                args: [[{ price: 40000, qty: 1 }], -25],
+                expected: {
+                  subtotal: 40000,
+                  discountAmount: 0,
+                  total: 40000,
+                  validItems: 1,
+                },
+              },
+              {
+                label: "Empty items array returns zero totals",
+                args: [[], 20],
+                expected: {
+                  subtotal: 0,
+                  discountAmount: 0,
+                  total: 0,
+                  validItems: 0,
+                },
+              },
+            ],
+          },
+          {
+            params: { DEFAULT_DISCOUNT: 20 },
+            defenseAnswerOption: "A",
+            hiddenTests: [
+              {
+                label: "Keeps free item price 0 and multiplies qty",
+                args: [
+                  [
+                    { price: 0, qty: 1 },
+                    { price: 12000, qty: 3 },
+                    { price: null, qty: 2 },
+                  ],
+                  0,
+                ],
+                expected: {
+                  subtotal: 36000,
+                  discountAmount: 0,
+                  total: 36000,
+                  validItems: 2,
+                },
+              },
+              {
+                label: "Clamps discount > 100 to 100",
+                args: [[{ price: 75000, qty: 2 }], 250],
+                expected: {
+                  subtotal: 150000,
+                  discountAmount: 150000,
+                  total: 0,
+                  validItems: 1,
+                },
+              },
+              {
+                label: "Handles non-numeric discountPercent safely as 0",
+                args: [[{ price: 50000, qty: 1 }], "abc"],
+                expected: {
+                  subtotal: 50000,
+                  discountAmount: 0,
+                  total: 50000,
+                  validItems: 1,
+                },
+              },
+              {
+                label: "Applies valid 25% discount cleanly",
+                args: [
+                  [
+                    { price: 20000, qty: 2 },
+                    { price: 10000, qty: 1 },
+                  ],
+                  25,
+                ],
+                expected: {
+                  subtotal: 50000,
+                  discountAmount: 12500,
+                  total: 37500,
+                  validItems: 2,
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      stage: 3,
+      orderIndex: 2,
+      type: "js_debug_defense",
+      title: "Perbaikan Filter & Pemeringkatan Kandidat Magang",
+      promptTemplate: [
+        "Perbaiki fungsi pure-JS filterAndRankApplicants(applicants, options = {}) berikut agar:",
+        "1) Tidak memutasi array applicants asli dari pemanggil;",
+        "2) Mengabaikan peserta yang disqualified === true atau score bukan angka finite >= 0, menyertakan peserta dengan score >= minScore (inklusif, default 0), dan mendukung filter opsional track (non-empty string setelah trim);",
+        "3) Mengurutkan hasil berdasarkan score DESC, jika seri berdasarkan durationSec ASC (paling cepat di atas), lalu id ASC;",
+        "4) Membatasi hasil sebanyak limit (jika limit bukan angka finite >= 1, gunakan default 10) dan mengembalikan array objek baru { id, name, track, score, durationSec, rank } dengan rank mulai dari 1.",
+      ].join(" "),
+      codeTemplate: [
+        "function filterAndRankApplicants(applicants, options = {}) {",
+        "  const minScore = typeof options.minScore === 'number' ? options.minScore : 0;",
+        "  const track = typeof options.track === 'string' ? options.track.trim() : '';",
+        "  const limit = options.limit || 10;",
+        "",
+        "  // BUG 1: lupa memfilter disqualified & memakai > (seharusnya >= minScore)",
+        "  const eligible = applicants.filter((a) => {",
+        "    if (!a || typeof a.score !== 'number') return false;",
+        "    if (track && a.track !== track) return false;",
+        "    return a.score > minScore;",
+        "  });",
+        "",
+        "  // BUG 2: memutasi array applicants secara langsung dan lupa tie-breaker durationSec/id",
+        "  const sorted = applicants.sort((a, b) => b.score - a.score);",
+        "",
+        "  // BUG 3: limit <= 0 tidak dinormalisasi ke 10 dan rank dimulai dari 0",
+        "  return sorted.slice(0, limit).map((a, idx) => ({",
+        "    id: a.id,",
+        "    name: a.name,",
+        "    track: a.track,",
+        "    score: a.score,",
+        "    durationSec: a.durationSec,",
+        "    rank: idx,",
+        "  }));",
+        "}",
+      ].join("\n"),
+      points: 17.5,
+      isActive: true,
+      config: {
+        stage: 3,
+        language: "javascript",
+        entryFunctionName: "filterAndRankApplicants",
+        debuggingPoints: 12.5,
+        defensePoints: 5,
+        sampleTests: [
+          {
+            label: "Menyertakan nilai pas minScore, membuang disqualified, dan mengurutkan tie-break",
+            args: [
+              [
+                { id: 2, name: "Budi", track: "Fullstack", score: 80, durationSec: 900, disqualified: false },
+                { id: 1, name: "Ayu", track: "Fullstack", score: 95, durationSec: 800, disqualified: true },
+                { id: 3, name: "Citra", track: "Fullstack", score: 80, durationSec: 750, disqualified: false },
+              ],
+              { minScore: 80, track: "Fullstack", limit: 5 },
+            ],
+            expected: [
+              { id: 3, name: "Citra", track: "Fullstack", score: 80, durationSec: 750, rank: 1 },
+              { id: 2, name: "Budi", track: "Fullstack", score: 80, durationSec: 900, rank: 2 },
+            ],
+          },
+          {
+            label: "Normalisasi limit <= 0 ke default 10 dengan rank 1-based",
+            args: [
+              [
+                { id: 5, name: "Dimas", track: "Backend", score: 90, durationSec: 700, disqualified: false },
+              ],
+              { limit: -3 },
+            ],
+            expected: [
+              { id: 5, name: "Dimas", track: "Backend", score: 90, durationSec: 700, rank: 1 },
+            ],
+          },
+        ],
+        defenseQuestion:
+          "Pada filterAndRankApplicants, mengapa pemanggilan `applicants.sort(...)` langsung serta kondisi `a.score > minScore` menyebabkan hasil seleksi salah?",
+        defenseOptions: [
+          {
+            id: "A",
+            labelTemplate:
+              "Karena Array.prototype.sort memutasi array asal sekaligus mengurutkan array sebelum difilter, dan operator > menggugurkan peserta yang nilainya tepat sama dengan minScore",
+          },
+          {
+            id: "B",
+            labelTemplate:
+              "Karena Array.prototype.filter memutasi array applicants menjadi array kosong",
+          },
+          {
+            id: "C",
+            labelTemplate:
+              "Karena operator >= di JavaScript hanya berlaku untuk perbandingan tipe string",
+          },
+          {
+            id: "D",
+            labelTemplate:
+              "Karena fungsi callback sort (a, b) => b.score - a.score mengurutkan dari terkecil ke terbesar",
+          },
+          {
+            id: "E",
+            labelTemplate:
+              "Karena slice(0, limit) membuang elemen pertama jika limit bernilai ganjil",
+          },
+          {
+            id: "F",
+            labelTemplate:
+              "Karena array kosong selalu melempar RangeError saat dipanggil .map()",
+          },
+        ],
+        variantPool: [
+          {
+            params: { DEFAULT_LIMIT: 5 },
+            defenseAnswerOption: "A",
+            hiddenTests: [
+              {
+                label: "Filters track, excludes disqualified, and preserves score === minScore",
+                args: [
+                  [
+                    { id: 10, name: "Rina", track: "Frontend", score: 75, durationSec: 600, disqualified: false },
+                    { id: 11, name: "Tono", track: "Frontend", score: 92, durationSec: 500, disqualified: true },
+                    { id: 12, name: "Sari", track: "Backend", score: 95, durationSec: 400, disqualified: false },
+                  ],
+                  { minScore: 75, track: " Frontend ", limit: 5 },
+                ],
+                expected: [
+                  { id: 10, name: "Rina", track: "Frontend", score: 75, durationSec: 600, rank: 1 },
+                ],
+              },
+              {
+                label: "Applies tie-breakers durationSec ASC then id ASC",
+                args: [
+                  [
+                    { id: 9, name: "Zaki", track: "Fullstack", score: 85, durationSec: 600, disqualified: false },
+                    { id: 4, name: "Andi", track: "Fullstack", score: 85, durationSec: 600, disqualified: false },
+                    { id: 7, name: "Dian", track: "Fullstack", score: 85, durationSec: 520, disqualified: false },
+                  ],
+                  {},
+                ],
+                expected: [
+                  { id: 7, name: "Dian", track: "Fullstack", score: 85, durationSec: 520, rank: 1 },
+                  { id: 4, name: "Andi", track: "Fullstack", score: 85, durationSec: 600, rank: 2 },
+                  { id: 9, name: "Zaki", track: "Fullstack", score: 85, durationSec: 600, rank: 3 },
+                ],
+              },
+              {
+                label: "Slices top N by floored positive limit",
+                args: [
+                  [
+                    { id: 1, name: "A", track: "Fullstack", score: 70, durationSec: 800, disqualified: false },
+                    { id: 2, name: "B", track: "Fullstack", score: 95, durationSec: 700, disqualified: false },
+                    { id: 3, name: "C", track: "Fullstack", score: 88, durationSec: 650, disqualified: false },
+                  ],
+                  { limit: 2.9 },
+                ],
+                expected: [
+                  { id: 2, name: "B", track: "Fullstack", score: 95, durationSec: 700, rank: 1 },
+                  { id: 3, name: "C", track: "Fullstack", score: 88, durationSec: 650, rank: 2 },
+                ],
+              },
+              {
+                label: "Ignores negative or non-numeric score entries",
+                args: [
+                  [
+                    { id: 1, name: "BadNeg", track: "Fullstack", score: -5, durationSec: 100, disqualified: false },
+                    { id: 2, name: "BadStr", track: "Fullstack", score: "90", durationSec: 100, disqualified: false },
+                    { id: 3, name: "ZeroValid", track: "Fullstack", score: 0, durationSec: 400, disqualified: false },
+                  ],
+                  {},
+                ],
+                expected: [
+                  { id: 3, name: "ZeroValid", track: "Fullstack", score: 0, durationSec: 400, rank: 1 },
+                ],
+              },
+            ],
+          },
+          {
+            params: { DEFAULT_LIMIT: 10 },
+            defenseAnswerOption: "A",
+            hiddenTests: [
+              {
+                label: "Zero limit falls back to 10 and includes score === 0 when minScore is 0",
+                args: [
+                  [
+                    { id: 1, name: "Eko", track: "Backend", score: 0, durationSec: 900, disqualified: false },
+                    { id: 2, name: "Lia", track: "Backend", score: 88, durationSec: 820, disqualified: false },
+                  ],
+                  { limit: 0 },
+                ],
+                expected: [
+                  { id: 2, name: "Lia", track: "Backend", score: 88, durationSec: 820, rank: 1 },
+                  { id: 1, name: "Eko", track: "Backend", score: 0, durationSec: 900, rank: 2 },
+                ],
+              },
+              {
+                label: "Does not mutate input array order",
+                args: [
+                  [
+                    { id: 1, name: "Pertama", track: "Fullstack", score: 60, durationSec: 800, disqualified: false },
+                    { id: 2, name: "Kedua", track: "Fullstack", score: 95, durationSec: 700, disqualified: false },
+                  ],
+                  { limit: 1 },
+                ],
+                expected: [
+                  { id: 2, name: "Kedua", track: "Fullstack", score: 95, durationSec: 700, rank: 1 },
+                ],
+              },
+              {
+                label: "Excludes disqualified candidates even with highest score",
+                args: [
+                  [
+                    { id: 1, name: "Curang", track: "Fullstack", score: 100, durationSec: 300, disqualified: true },
+                    { id: 2, name: "Jujur", track: "Fullstack", score: 82, durationSec: 750, disqualified: false },
+                  ],
+                  {},
+                ],
+                expected: [
+                  { id: 2, name: "Jujur", track: "Fullstack", score: 82, durationSec: 750, rank: 1 },
+                ],
+              },
+              {
+                label: "Empty array returns empty ranked list",
+                args: [[], { minScore: 70 }],
+                expected: [],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ];
+}
+
+/**
+ * Returns a seeded question bank by preset ID (`intern_fullstack_ai_v2` by default).
+ */
+export function getQuestionBankByPreset(
+  preset: QuestionBankPresetId = DEFAULT_QUESTION_BANK_PRESET
+): SeedQuestionInput[] {
+  if (preset === "legacy_clinic_v1") {
+    return getLegacyClinicBatchQuestions();
+  }
+  return getInternFullstackAiQuestions();
+}
+
+/**
+ * Returns the active default seeded question bank (12-question IT Intern Fullstack & AI bank).
+ */
+export function getDefaultBatchQuestions(): SeedQuestionInput[] {
+  return getQuestionBankByPreset(DEFAULT_QUESTION_BANK_PRESET);
 }

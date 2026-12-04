@@ -52,13 +52,24 @@ describe("server-side graders and sandboxes", () => {
     ).toBe(true);
 
     const q2Questions = getDefaultBatchQuestions().filter((q) => q.stage === 2);
+    expect(q2Questions).toHaveLength(3);
     for (const [idx, q2] of q2Questions.entries()) {
-      const spec = materializeQuestionForServer({ ...q2, id: 10 + idx }, 777);
-      const passRes = await gradeStage2Sql(spec, spec.referenceSql!);
-      expect(passRes.isCorrect).toBe(true);
-      expect(passRes.scoreAwarded).toBe(17.5);
-      expect(passRes.error).toBeUndefined();
+      if (q2.config.stage !== 2) throw new Error("Expected Stage 2 config");
+      for (const variant of q2.config.variantPool) {
+        const singleVariantQuestion = {
+          ...q2,
+          id: 10 + idx,
+          config: { ...q2.config, variantPool: [variant] },
+        };
+        const spec = materializeQuestionForServer(singleVariantQuestion, 777);
+        const passRes = await gradeStage2Sql(spec, spec.referenceSql!);
+        expect(passRes.isCorrect).toBe(true);
+        expect(passRes.scoreAwarded).toBe(10);
+        expect(passRes.rowCount).toBeGreaterThan(0);
+        expect(passRes.error).toBeUndefined();
+      }
 
+      const spec = materializeQuestionForServer({ ...q2, id: 10 + idx }, 777);
       const wrongRes = await gradeStage2Sql(spec, "SELECT 1 AS wrong_col");
       expect(wrongRes.isCorrect).toBe(false);
       expect(wrongRes.scoreAwarded).toBe(0);
@@ -72,20 +83,20 @@ describe("server-side graders and sandboxes", () => {
       expect(injectedRes.error).toBeTruthy();
     }
 
-    // Order-insensitive mode compares canonical sorted rows
-    const q2First = q2Questions[0]!;
+    // Order-insensitive mode compares canonical sorted rows (using Q2: department/total_visits/total_revenue)
+    const q2Dept = q2Questions[1]!;
     const specOrderFree = {
-      ...materializeQuestionForServer({ ...q2First, id: 20 }, 777),
+      ...materializeQuestionForServer({ ...q2Dept, id: 20 }, 777),
       orderMatters: false,
     };
     const reversedSql = `SELECT * FROM (${specOrderFree.referenceSql}) ORDER BY total_revenue ASC, department DESC`;
     const orderFreeRes = await gradeStage2Sql(specOrderFree, reversedSql);
     expect(orderFreeRes.isCorrect).toBe(true);
-    expect(orderFreeRes.scoreAwarded).toBe(17.5);
+    expect(orderFreeRes.scoreAwarded).toBe(10);
   });
 
   it("caps Stage 2 query output at 500 rows", async () => {
-    const q2 = getDefaultBatchQuestions().find((q) => q.stage === 2)!;
+    const q2 = getDefaultBatchQuestions().filter((q) => q.stage === 2)[1]!;
     const spec = materializeQuestionForServer({ ...q2, id: 21 }, 777);
     const bombSql = `
       WITH RECURSIVE seq(x) AS (
@@ -103,7 +114,7 @@ describe("server-side graders and sandboxes", () => {
   });
 
   it("terminates runaway Stage 2 WITH RECURSIVE queries cleanly in worker pool with 0 pts", async () => {
-    const q2 = getDefaultBatchQuestions().find((q) => q.stage === 2)!;
+    const q2 = getDefaultBatchQuestions().filter((q) => q.stage === 2)[1]!;
     const spec = materializeQuestionForServer({ ...q2, id: 22 }, 777);
     const runawaySql = `
       WITH RECURSIVE seq(x) AS (
@@ -124,7 +135,7 @@ describe("server-side graders and sandboxes", () => {
     // Pool recovers cleanly for subsequent valid SQL grading
     const followUp = await gradeStage2Sql(spec, spec.referenceSql!);
     expect(followUp.isCorrect).toBe(true);
-    expect(followUp.scoreAwarded).toBe(17.5);
+    expect(followUp.scoreAwarded).toBe(10);
   });
 
   it("Review Focus #1: terminates infinite loops & blocks prototype/process escapes in <= 600ms, supports partial credit & gated Defense", async () => {
@@ -187,36 +198,40 @@ describe("server-side graders and sandboxes", () => {
   });
 
   it("grades valid Stage 3 full pass, partial credit, gated defense, and concurrent pool recovery", async () => {
-    const q3 = getDefaultBatchQuestions().find((q) => q.stage === 3)!;
+    const stage3Questions = getDefaultBatchQuestions().filter((q) => q.stage === 3);
+    const q3 = stage3Questions[0]!;
     const spec = materializeQuestionForServer({ ...q3, id: 30 }, 555);
-    expect(spec.entryFunctionName).toBe("paginateVisits");
+    expect(spec.entryFunctionName).toBe("calculateCartTotal");
 
-    const validCode = `
-      function paginateVisits(visits, options = {}) {
-        const department = typeof options.department === "string" ? options.department.trim() : "";
-        const minFee = typeof options.minFee === "number" ? options.minFee : 0;
-        const rawPage = Number(options.page);
-        const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
-        const rawSize = Number(options.pageSize);
-        const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.floor(rawSize) : 10;
-
-        const filtered = visits.filter((v) => {
-          if (v.status !== "completed") return false;
-          if (department && v.department !== department) return false;
-          return v.feeIdr >= minFee;
-        });
-
-        const sorted = [...filtered].sort((a, b) => {
-          if (b.feeIdr !== a.feeIdr) return b.feeIdr - a.feeIdr;
-          return a.id - b.id;
-        });
-
-        const offset = (page - 1) * pageSize;
+    const validCartCode = `
+      function calculateCartTotal(items, discountPercent = 0) {
+        let subtotal = 0;
+        let validItems = 0;
+        for (const item of items) {
+          if (
+            !item ||
+            typeof item.price !== "number" ||
+            !Number.isFinite(item.price) ||
+            item.price < 0 ||
+            typeof item.qty !== "number" ||
+            !Number.isFinite(item.qty) ||
+            item.qty <= 0
+          ) {
+            continue;
+          }
+          subtotal += item.price * item.qty;
+          validItems += 1;
+        }
+        const safeDiscount =
+          typeof discountPercent === "number" && Number.isFinite(discountPercent)
+            ? Math.min(100, Math.max(0, discountPercent))
+            : 0;
+        const discountAmount = Math.round(subtotal * (safeDiscount / 100));
         return {
-          items: sorted.slice(offset, offset + pageSize),
-          total: sorted.length,
-          page,
-          totalPages: sorted.length === 0 ? 0 : Math.ceil(sorted.length / pageSize),
+          subtotal,
+          discountAmount,
+          total: subtotal - discountAmount,
+          validItems,
         };
       }
     `;
@@ -224,17 +239,17 @@ describe("server-side graders and sandboxes", () => {
     // Full pass + correct defense (case-insensitive trimmed)
     const fullRes = await gradeStage3Debugging(
       spec,
-      validCode,
+      validCartCode,
       ` ${spec.defenseCorrectAnswer!.toLowerCase()} `
     );
     expect(fullRes.timedOut).toBe(false);
     expect(fullRes.passedTests).toBe(spec.hiddenTests!.length);
     expect(fullRes.totalTests).toBe(spec.hiddenTests!.length);
-    expect(fullRes.debuggingScore).toBe(16);
-    expect(fullRes.defenseScore).toBe(4);
+    expect(fullRes.debuggingScore).toBe(12.5);
+    expect(fullRes.defenseScore).toBe(5);
 
-    // Partial pass (fails inclusive minFee boundary because uses >, passes others) + defense gated on >=1 pass
-    const partialCode = validCode.replace("v.feeIdr >= minFee", "v.feeIdr > minFee");
+    // Partial pass (drops price === 0 because uses >, passes others) + defense gated on >=1 pass
+    const partialCode = validCartCode.replace("item.price < 0", "item.price <= 0");
     const partialRes = await gradeStage3Debugging(
       spec,
       partialCode,
@@ -244,26 +259,57 @@ describe("server-side graders and sandboxes", () => {
     expect(partialRes.passedTests).toBeGreaterThanOrEqual(1);
     expect(partialRes.passedTests).toBeLessThan(partialRes.totalTests);
     expect(partialRes.debuggingScore).toBe(
-      Number(((partialRes.passedTests / partialRes.totalTests) * 16).toFixed(2))
+      Number(((partialRes.passedTests / partialRes.totalTests) * 12.5).toFixed(2))
     );
-    expect(partialRes.defenseScore).toBe(4);
+    expect(partialRes.defenseScore).toBe(5);
 
     // Partial pass with wrong defense answer -> defenseScore is 0
     const wrongDefenseRes = await gradeStage3Debugging(spec, partialCode, "Z");
     expect(wrongDefenseRes.debuggingScore).toBe(partialRes.debuggingScore);
     expect(wrongDefenseRes.defenseScore).toBe(0);
 
+    // Also verify Q2 (filterAndRankApplicants) hidden test suite grades cleanly
+    const q3Second = stage3Questions[1]!;
+    const spec2 = materializeQuestionForServer({ ...q3Second, id: 31 }, 555);
+    expect(spec2.entryFunctionName).toBe("filterAndRankApplicants");
+    const validApplicantsCode = `
+      function filterAndRankApplicants(applicants, options = {}) {
+        const minScore = typeof options.minScore === "number" && Number.isFinite(options.minScore) ? options.minScore : 0;
+        const track = typeof options.track === "string" ? options.track.trim() : "";
+        const rawLimit = typeof options.limit === "number" && Number.isFinite(options.limit) && options.limit >= 1 ? Math.floor(options.limit) : 10;
+        const eligible = applicants.filter((a) => {
+          if (!a || a.disqualified === true) return false;
+          if (typeof a.score !== "number" || !Number.isFinite(a.score) || a.score < 0) return false;
+          if (track && a.track !== track) return false;
+          return a.score >= minScore;
+        });
+        const sorted = [...eligible].sort((a, b) => (b.score - a.score) || (a.durationSec - b.durationSec) || (a.id - b.id));
+        return sorted.slice(0, rawLimit).map((a, idx) => ({
+          id: a.id,
+          name: a.name,
+          track: a.track,
+          score: a.score,
+          durationSec: a.durationSec,
+          rank: idx + 1,
+        }));
+      }
+    `;
+    const res2 = await gradeStage3Debugging(spec2, validApplicantsCode, spec2.defenseCorrectAnswer);
+    expect(res2.passedTests).toBe(spec2.hiddenTests!.length);
+    expect(res2.debuggingScore).toBe(12.5);
+    expect(res2.defenseScore).toBe(5);
+
     // Concurrent stress over MAX_WORKERS = 2 including infinite loop recovery
     const concurrent = await Promise.all([
-      gradeStage3Debugging(spec, `function paginateVisits(){ while(true){} }`, spec.defenseCorrectAnswer),
-      gradeStage3Debugging(spec, validCode, spec.defenseCorrectAnswer),
-      gradeStage3Debugging(spec, validCode, spec.defenseCorrectAnswer),
-      gradeStage3Debugging(spec, validCode, spec.defenseCorrectAnswer),
+      gradeStage3Debugging(spec, `function calculateCartTotal(){ while(true){} }`, spec.defenseCorrectAnswer),
+      gradeStage3Debugging(spec, validCartCode, spec.defenseCorrectAnswer),
+      gradeStage3Debugging(spec, validCartCode, spec.defenseCorrectAnswer),
+      gradeStage3Debugging(spec, validCartCode, spec.defenseCorrectAnswer),
     ]);
     expect(concurrent[0]!.timedOut).toBe(true);
-    expect(concurrent[1]!.debuggingScore).toBe(16);
-    expect(concurrent[2]!.debuggingScore).toBe(16);
-    expect(concurrent[3]!.debuggingScore).toBe(16);
+    expect(concurrent[1]!.debuggingScore).toBe(12.5);
+    expect(concurrent[2]!.debuggingScore).toBe(12.5);
+    expect(concurrent[3]!.debuggingScore).toBe(12.5);
   });
 
   it("releases pool semaphore slots when worker initialization throws synchronously (no deadlock)", async () => {
@@ -294,17 +340,17 @@ describe("server-side graders and sandboxes", () => {
       const q3 = getDefaultBatchQuestions().find((q) => q.stage === 3)!;
       const spec = materializeQuestionForServer({ ...q3, id: 99 }, 555);
       const validCode = `
-        function paginateVisits(visits, options = {}) {
-          const department = typeof options.department === "string" ? options.department.trim() : "";
-          const minFee = typeof options.minFee === "number" ? options.minFee : 0;
-          const rawPage = Number(options.page);
-          const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
-          const rawSize = Number(options.pageSize);
-          const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.floor(rawSize) : 10;
-          const filtered = visits.filter((v) => v.status === "completed" && (!department || v.department === department) && v.feeIdr >= minFee);
-          const sorted = [...filtered].sort((a, b) => (b.feeIdr - a.feeIdr) || (a.id - b.id));
-          const offset = (page - 1) * pageSize;
-          return { items: sorted.slice(offset, offset + pageSize), total: sorted.length, page, totalPages: sorted.length === 0 ? 0 : Math.ceil(sorted.length / pageSize) };
+        function calculateCartTotal(items, discountPercent = 0) {
+          let subtotal = 0;
+          let validItems = 0;
+          for (const item of items) {
+            if (!item || typeof item.price !== "number" || !Number.isFinite(item.price) || item.price < 0 || typeof item.qty !== "number" || !Number.isFinite(item.qty) || item.qty <= 0) continue;
+            subtotal += item.price * item.qty;
+            validItems += 1;
+          }
+          const safeDiscount = typeof discountPercent === "number" && Number.isFinite(discountPercent) ? Math.min(100, Math.max(0, discountPercent)) : 0;
+          const discountAmount = Math.round(subtotal * (safeDiscount / 100));
+          return { subtotal, discountAmount, total: subtotal - discountAmount, validItems };
         }
       `;
 
@@ -345,9 +391,9 @@ describe("server-side graders and sandboxes", () => {
           spec.defenseCorrectAnswer
         ),
       ]);
-      expect(ok1.debuggingScore).toBe(16);
-      expect(ok2.debuggingScore).toBe(16);
-      expect(ok3.debuggingScore).toBe(16);
+      expect(ok1.debuggingScore).toBe(12.5);
+      expect(ok2.debuggingScore).toBe(12.5);
+      expect(ok3.debuggingScore).toBe(12.5);
 
       await isolatedPool.shutdownStage3WorkerPool();
     } finally {

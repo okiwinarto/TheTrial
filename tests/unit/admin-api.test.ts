@@ -67,12 +67,19 @@ describe("admin API schemas and lifecycle guards", () => {
   });
 
   it("validates batch creation, bulk participants, participant actions, and login schemas", () => {
+    const parsedBatch = createBatchSchema.parse({
+      title: "Batch 1",
+      subtitle: "Intern Selection",
+    });
+    expect(parsedBatch.durationSeconds).toBe(1500);
+    expect(parsedBatch.questionBankPreset).toBe("intern_fullstack_ai_v2");
     expect(
-      createBatchSchema.safeParse({
-        title: "Batch 1",
-        subtitle: "Intern Selection",
-      }).success
-    ).toBe(true);
+      createBatchSchema.parse({
+        title: "Legacy Batch",
+        questionBankPreset: "legacy_clinic_v1",
+        durationSeconds: 900,
+      }).questionBankPreset
+    ).toBe("legacy_clinic_v1");
     expect(createBatchSchema.safeParse({ title: "" }).success).toBe(false);
 
     expect(
@@ -126,7 +133,7 @@ describe("admin API schemas and lifecycle guards", () => {
       questionCreateStage1Schema.safeParse({
         stage: 1,
         language: "javascript",
-        title: "Custom Bug Spot",
+        title: "Custom Bug Spot (4 options)",
         promptTemplate: "Find the bug",
         codeTemplate: "const x = 1;",
         points: 5,
@@ -139,6 +146,62 @@ describe("admin API schemas and lifecycle guards", () => {
         variantPool: [{ params: { N: 1 }, answerOption: "A" }],
       }).success
     ).toBe(true);
+
+    expect(
+      questionCreateStage1Schema.safeParse({
+        stage: 1,
+        language: "javascript",
+        title: "Custom Bug Spot (6 options)",
+        promptTemplate: "Find the bug",
+        codeTemplate: "const x = 1;",
+        points: 5,
+        options: [
+          { id: "A", labelTemplate: "Opt A" },
+          { id: "B", labelTemplate: "Opt B" },
+          { id: "C", labelTemplate: "Opt C" },
+          { id: "D", labelTemplate: "Opt D" },
+          { id: "E", labelTemplate: "Opt E" },
+          { id: "F", labelTemplate: "Opt F" },
+        ],
+        variantPool: [{ params: { N: 1 }, answerOption: "F" }],
+      }).success
+    ).toBe(true);
+
+    // Rejects 5 options or answerOption outside option set
+    expect(
+      questionCreateStage1Schema.safeParse({
+        stage: 1,
+        language: "javascript",
+        title: "Invalid 5 options",
+        promptTemplate: "Find the bug",
+        codeTemplate: "const x = 1;",
+        options: [
+          { id: "A", labelTemplate: "A" },
+          { id: "B", labelTemplate: "B" },
+          { id: "C", labelTemplate: "C" },
+          { id: "D", labelTemplate: "D" },
+          { id: "E", labelTemplate: "E" },
+        ],
+        variantPool: [{ params: { N: 1 }, answerOption: "A" }],
+      }).success
+    ).toBe(false);
+
+    expect(
+      questionCreateStage1Schema.safeParse({
+        stage: 1,
+        language: "javascript",
+        title: "Out of range answer",
+        promptTemplate: "Find the bug",
+        codeTemplate: "const x = 1;",
+        options: [
+          { id: "A", labelTemplate: "A" },
+          { id: "B", labelTemplate: "B" },
+          { id: "C", labelTemplate: "C" },
+          { id: "D", labelTemplate: "D" },
+        ],
+        variantPool: [{ params: { N: 1 }, answerOption: "E" }],
+      }).success
+    ).toBe(false);
 
     // Rejects creating Stage 2/3 questions via POST
     expect(
@@ -236,10 +299,10 @@ describe("admin API schemas and lifecycle guards", () => {
     const stage3Question = defaults.find((q) => q.stage === 3)!;
     const originalConfig = structuredClone(stage3Question.config);
 
-    const safeResult = applySafeVariantParams(originalConfig, [{ SEED_FEE: 250000 }]);
+    const safeResult = applySafeVariantParams(originalConfig, [{ DEFAULT_DISCOUNT: 15 }]);
     expect(safeResult.ok).toBe(true);
     if (safeResult.ok && safeResult.config.stage === 3) {
-      expect(safeResult.config.variantPool[0]?.params.SEED_FEE).toBe(250000);
+      expect(safeResult.config.variantPool[0]?.params.DEFAULT_DISCOUNT).toBe(15);
       expect(safeResult.config.variantPool[0]?.hiddenTests).toEqual(
         stage3Question.config.stage === 3 ? stage3Question.config.variantPool[0]?.hiddenTests : []
       );
@@ -248,7 +311,7 @@ describe("admin API schemas and lifecycle guards", () => {
     const unknownKeyResult = applySafeVariantParams(originalConfig, [{ UNKNOWN_KEY: 999 }]);
     expect(unknownKeyResult.ok).toBe(false);
 
-    const wrongTypeResult = applySafeVariantParams(originalConfig, [{ SEED_FEE: "not-a-number" }]);
+    const wrongTypeResult = applySafeVariantParams(originalConfig, [{ DEFAULT_DISCOUNT: "not-a-number" }]);
     expect(wrongTypeResult.ok).toBe(false);
   });
 
@@ -256,25 +319,26 @@ describe("admin API schemas and lifecycle guards", () => {
     const defaults = getDefaultBatchQuestions();
     const stage2Q1 = defaults.find((q) => q.stage === 2 && q.orderIndex === 1)!;
     const stage2Q2 = defaults.find((q) => q.stage === 2 && q.orderIndex === 2)!;
+    const stage2Q3 = defaults.find((q) => q.stage === 2 && q.orderIndex === 3)!;
 
     // 1. Valid Stage 2 parameter overrides propagate identically to client prompt & server referenceSql
-    const updatedQ1 = applySafeVariantParams(stage2Q1.config, [
+    const updatedQ2 = applySafeVariantParams(stage2Q2.config, [
       { CUTOFF_DATE: "2026-10-20", MIN_VISITS: 4 },
       { CUTOFF_DATE: "2026-10-20", MIN_VISITS: 4 },
       { CUTOFF_DATE: "2026-10-20", MIN_VISITS: 4 },
     ]);
-    expect(updatedQ1.ok).toBe(true);
-    if (updatedQ1.ok && updatedQ1.config.stage === 2) {
+    expect(updatedQ2.ok).toBe(true);
+    if (updatedQ2.ok && updatedQ2.config.stage === 2) {
       const stored = {
         id: 6,
         stage: 2,
-        orderIndex: 1,
-        type: stage2Q1.type,
-        title: stage2Q1.title,
-        promptTemplate: stage2Q1.promptTemplate,
-        codeTemplate: stage2Q1.codeTemplate,
-        points: stage2Q1.points,
-        configJson: updatedQ1.config,
+        orderIndex: 2,
+        type: stage2Q2.type,
+        title: stage2Q2.title,
+        promptTemplate: stage2Q2.promptTemplate,
+        codeTemplate: stage2Q2.codeTemplate,
+        points: stage2Q2.points,
+        configJson: updatedQ2.config,
       };
       const client = materializeQuestionForClient(stored, 12345);
       const server = materializeQuestionForServer(stored, 12345);
@@ -285,7 +349,7 @@ describe("admin API schemas and lifecycle guards", () => {
     }
 
     // 2. Rejects variantParams longer than variantPool (no silent truncation)
-    const tooManyVariants = applySafeVariantParams(stage2Q1.config, [
+    const tooManyVariants = applySafeVariantParams(stage2Q2.config, [
       { MIN_VISITS: 2 },
       { MIN_VISITS: 2 },
       { MIN_VISITS: 2 },
@@ -295,28 +359,33 @@ describe("admin API schemas and lifecycle guards", () => {
 
     // 3. Rejects SQL quotes / injection payloads & invalid calendar dates on Stage 2
     expect(
-      applySafeVariantParams(stage2Q2.config, [
+      applySafeVariantParams(stage2Q1.config, [
+        { CITY: "Cirebon' OR '1'='1" },
+      ]).ok
+    ).toBe(false);
+    expect(
+      applySafeVariantParams(stage2Q3.config, [
         { TARGET_SEVERITY: "severe' OR '1'='1" },
       ]).ok
     ).toBe(false);
     expect(
-      applySafeVariantParams(stage2Q1.config, [
+      applySafeVariantParams(stage2Q2.config, [
         { CUTOFF_DATE: "2026-10-01' OR 1=1--" },
       ]).ok
     ).toBe(false);
     expect(
-      applySafeVariantParams(stage2Q1.config, [
+      applySafeVariantParams(stage2Q2.config, [
         { CUTOFF_DATE: "2026-02-31" },
       ]).ok
     ).toBe(false);
     expect(
-      applySafeVariantParams(stage2Q2.config, [
+      applySafeVariantParams(stage2Q3.config, [
         { MIN_FEE: -100 },
       ]).ok
     ).toBe(false);
 
     // 4. Rejects Stage 2 param keys that are not parameterized in referenceSqlTemplate
-    const unparameterizedStage2 = structuredClone(stage2Q1.config);
+    const unparameterizedStage2 = structuredClone(stage2Q2.config);
     if (unparameterizedStage2.stage === 2) {
       unparameterizedStage2.variantPool[0]!.referenceSqlTemplate =
         "SELECT department, 1 AS total_visits, 0 AS total_revenue FROM doctors";
@@ -333,19 +402,19 @@ describe("admin API schemas and lifecycle guards", () => {
       throw new Error("Expected Stage 3 config");
     }
 
-    const scaledUp = rescaleStage3Points(stage3Question.config, 25);
-    expect(scaledUp.debuggingPoints).toBe(20);
-    expect(scaledUp.defensePoints).toBe(5);
-    expect(scaledUp.debuggingPoints + scaledUp.defensePoints).toBe(25);
+    const scaledUp = rescaleStage3Points(stage3Question.config, 35);
+    expect(scaledUp.debuggingPoints).toBe(25);
+    expect(scaledUp.defensePoints).toBe(10);
+    expect(scaledUp.debuggingPoints + scaledUp.defensePoints).toBe(35);
 
     const scaledOdd = rescaleStage3Points(stage3Question.config, 17.5);
-    expect(scaledOdd.debuggingPoints).toBe(14);
-    expect(scaledOdd.defensePoints).toBe(3.5);
+    expect(scaledOdd.debuggingPoints).toBe(12.5);
+    expect(scaledOdd.defensePoints).toBe(5);
     expect(scaledOdd.debuggingPoints + scaledOdd.defensePoints).toBe(17.5);
 
     const scaledFractional = rescaleStage3Points(stage3Question.config, 7);
-    expect(scaledFractional.debuggingPoints).toBe(5.6);
-    expect(scaledFractional.defensePoints).toBe(1.4);
+    expect(scaledFractional.debuggingPoints).toBe(5);
+    expect(scaledFractional.defensePoints).toBe(2);
     expect(
       Number((scaledFractional.debuggingPoints + scaledFractional.defensePoints).toFixed(2))
     ).toBe(7);

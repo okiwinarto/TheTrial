@@ -556,7 +556,7 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
     expect(stage1Res.status).toBe(200);
     const stage1Json = await stage1Res.json();
     expect(stage1Json.stage).toBe(1);
-    expect(stage1Json.questions).toHaveLength(5);
+    expect(stage1Json.questions).toHaveLength(7);
     const stage1Serialized = JSON.stringify(stage1Json);
     expect(stage1Serialized).not.toContain("correctAnswer");
     expect(stage1Serialized).not.toContain("referenceSql");
@@ -846,26 +846,34 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
     );
 
     const validStage3Code = `
-      function ${serverSpec.entryFunctionName}(visits, opts = {}) {
-        const page = Number.isInteger(opts.page) && opts.page > 0 ? opts.page : 1;
-        const pageSize = Number.isInteger(opts.pageSize) && opts.pageSize > 0 ? opts.pageSize : 10;
-        const filtered = visits.filter((v) => {
-          if (v.status !== "completed") return false;
-          if (opts.department && v.department !== opts.department) return false;
-          if (typeof opts.minFee === "number" && v.feeIdr < opts.minFee) return false;
-          return true;
-        });
-        const sorted = [...filtered].sort((a, b) => {
-          if (b.feeIdr !== a.feeIdr) return b.feeIdr - a.feeIdr;
-          return a.id - b.id;
-        });
-        const offset = (page - 1) * pageSize;
-        const total = sorted.length;
+      function ${serverSpec.entryFunctionName}(items, discountPercent = 0) {
+        let subtotal = 0;
+        let validItems = 0;
+        for (const item of items) {
+          if (
+            !item ||
+            typeof item.price !== "number" ||
+            !Number.isFinite(item.price) ||
+            item.price < 0 ||
+            typeof item.qty !== "number" ||
+            !Number.isFinite(item.qty) ||
+            item.qty <= 0
+          ) {
+            continue;
+          }
+          subtotal += item.price * item.qty;
+          validItems += 1;
+        }
+        const safeDiscount =
+          typeof discountPercent === "number" && Number.isFinite(discountPercent)
+            ? Math.min(100, Math.max(0, discountPercent))
+            : 0;
+        const discountAmount = Math.round(subtotal * (safeDiscount / 100));
         return {
-          items: sorted.slice(offset, offset + pageSize),
-          total,
-          page,
-          totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+          subtotal,
+          discountAmount,
+          total: subtotal - discountAmount,
+          validItems,
         };
       }
     `;

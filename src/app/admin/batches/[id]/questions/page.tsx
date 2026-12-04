@@ -13,10 +13,11 @@ import {
 } from "@/components/admin/admin-utils";
 import { useLocale } from "@/components/i18n/LocaleProvider";
 import { pickText } from "@/lib/i18n";
-import type {
-  ChoiceId,
-  QuestionConfig,
-  Stage1QuestionConfig,
+import {
+  ALL_CHOICE_IDS,
+  type ChoiceId,
+  type QuestionConfig,
+  type Stage1QuestionConfig,
 } from "@/lib/seed/default-questions";
 
 interface BatchInfo {
@@ -40,7 +41,7 @@ interface QuestionItem {
   isActive: boolean;
 }
 
-const CHOICE_IDS: ChoiceId[] = ["A", "B", "C", "D"];
+const FOUR_CHOICE_IDS: readonly ChoiceId[] = ["A", "B", "C", "D"];
 
 const STAGE_LABELS: Record<
   1 | 2 | 3,
@@ -100,7 +101,7 @@ function QuestionEditorCard({
   const [options, setOptions] = useState(
     () =>
       s1Config?.options.map((o) => ({ ...o })) ??
-      CHOICE_IDS.map((id) => ({ id, labelTemplate: "" }))
+      ALL_CHOICE_IDS.map((id) => ({ id, labelTemplate: "" }))
   );
   const [answerOptions, setAnswerOptions] = useState<ChoiceId[]>(
     () => s1Config?.variantPool.map((v) => v.answerOption) ?? []
@@ -425,9 +426,9 @@ function QuestionEditorCard({
                         }
                         className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--status-clean)] focus:border-[var(--accent-focus)] focus:outline-none"
                       >
-                        {CHOICE_IDS.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
+                        {options.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.id}
                           </option>
                         ))}
                       </select>
@@ -491,9 +492,10 @@ export default function AdminBatchQuestionsPage() {
   const [newPoints, setNewPoints] = useState("5");
   const [newPrompt, setNewPrompt] = useState("");
   const [newCode, setNewCode] = useState("");
+  const [newOptionCount, setNewOptionCount] = useState<4 | 6>(6);
   const [newOptions, setNewOptions] = useState<
     Array<{ id: ChoiceId; labelTemplate: string }>
-  >(CHOICE_IDS.map((id) => ({ id, labelTemplate: "" })));
+  >(ALL_CHOICE_IDS.map((id) => ({ id, labelTemplate: "" })));
   const [newParamKey, setNewParamKey] = useState("threshold");
   const [newVariants, setNewVariants] = useState<
     Array<{ paramValue: string; answerOption: ChoiceId }>
@@ -551,18 +553,24 @@ export default function AdminBatchQuestionsPage() {
       return;
     }
 
-    if (newOptions.some((o) => !o.labelTemplate.trim())) {
+    const activeOptions = newOptions.slice(0, newOptionCount);
+    if (activeOptions.some((o) => !o.labelTemplate.trim())) {
       setCreateError(
         pickText(
           locale,
-          "Keempat opsi (A, B, C, D) wajib diisi.",
-          "All four options (A, B, C, D) must be filled."
+          newOptionCount === 6
+            ? "Keenam opsi (A–F) wajib diisi."
+            : "Keempat opsi (A–D) wajib diisi.",
+          newOptionCount === 6
+            ? "All six options (A–F) must be filled."
+            : "All four options (A–D) must be filled."
         )
       );
       return;
     }
 
     const key = newParamKey.trim() || "seed";
+    const allowedOptionIds = new Set(activeOptions.map((o) => o.id));
     const variantPool: Stage1QuestionConfig["variantPool"] = newVariants.map(
       (v) => {
         const num = Number(v.paramValue);
@@ -572,7 +580,9 @@ export default function AdminBatchQuestionsPage() {
             : v.paramValue.trim() || "1";
         return {
           params: { [key]: val },
-          answerOption: v.answerOption,
+          answerOption: allowedOptionIds.has(v.answerOption)
+            ? v.answerOption
+            : "A",
         };
       }
     );
@@ -590,7 +600,7 @@ export default function AdminBatchQuestionsPage() {
           language: newLanguage,
           points: pts,
           isActive: true,
-          options: newOptions.map((o) => ({
+          options: activeOptions.map((o) => ({
             id: o.id,
             labelTemplate: o.labelTemplate.trim(),
           })),
@@ -621,7 +631,8 @@ export default function AdminBatchQuestionsPage() {
     setNewTitle("");
     setNewPrompt("");
     setNewCode("");
-    setNewOptions(CHOICE_IDS.map((id) => ({ id, labelTemplate: "" })));
+    setNewOptionCount(6);
+    setNewOptions(ALL_CHOICE_IDS.map((id) => ({ id, labelTemplate: "" })));
   }
 
   const visibleQuestions = useMemo(() => {
@@ -776,33 +787,70 @@ export default function AdminBatchQuestionsPage() {
               />
             </div>
 
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              {newOptions.map((opt, idx) => (
-                <div key={opt.id} className="space-y-1">
-                  <label className="block font-mono text-[11px] text-[var(--text-secondary)]">
-                    {t("Opsi", "Option")} {opt.id} *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={opt.labelTemplate}
-                    onChange={(e) =>
-                      setNewOptions((prev) =>
-                        prev.map((item, i) =>
-                          i === idx
-                            ? { ...item, labelTemplate: e.target.value }
-                            : item
-                        )
-                      )
-                    }
-                    placeholder={t(
-                      `Template pilihan ${opt.id}`,
-                      `Choice ${opt.id} template`
-                    )}
-                    className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
-                  />
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                  {t("Jumlah Opsi Jawaban", "Answer Choices")}
+                </span>
+                <div className="inline-flex rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
+                  {([6, 4] as const).map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      onClick={() => {
+                        setNewOptionCount(cnt);
+                        if (cnt === 4) {
+                          setNewVariants((prev) =>
+                            prev.map((v) =>
+                              FOUR_CHOICE_IDS.includes(v.answerOption)
+                                ? v
+                                : { ...v, answerOption: "A" }
+                            )
+                          );
+                        }
+                      }}
+                      className={`rounded px-2.5 py-1 transition-colors ${
+                        newOptionCount === cnt
+                          ? "bg-[var(--bg-elevated)] text-[var(--accent-focus)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {cnt === 6
+                        ? t("6 Opsi (A–F)", "6 Options (A–F)")
+                        : t("4 Opsi (A–D)", "4 Options (A–D)")}
+                    </button>
+                  ))}
                 </div>
-              ))}
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {newOptions.slice(0, newOptionCount).map((opt, idx) => (
+                  <div key={opt.id} className="space-y-1">
+                    <label className="block font-mono text-[11px] text-[var(--text-secondary)]">
+                      {t("Opsi", "Option")} {opt.id} *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={opt.labelTemplate}
+                      onChange={(e) =>
+                        setNewOptions((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, labelTemplate: e.target.value }
+                              : item
+                          )
+                        )
+                      }
+                      placeholder={t(
+                        `Template pilihan ${opt.id}`,
+                        `Choice ${opt.id} template`
+                      )}
+                      className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)]/50 p-3">
@@ -873,7 +921,7 @@ export default function AdminBatchQuestionsPage() {
                       }
                       className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs text-[var(--status-clean)]"
                     >
-                      {CHOICE_IDS.map((c) => (
+                      {ALL_CHOICE_IDS.slice(0, newOptionCount).map((c) => (
                         <option key={c} value={c}>
                           {t("Jawaban:", "Answer:")} {c}
                         </option>

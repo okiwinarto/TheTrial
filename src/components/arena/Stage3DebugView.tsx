@@ -595,7 +595,7 @@ export function Stage3DebugView({
       {/* 45-second text-only Rapid Code Defense Modal */}
       {defenseModalQuestion && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-lg rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
               <div>
                 <div className="font-mono text-xs uppercase tracking-wider text-[var(--status-warn)]">

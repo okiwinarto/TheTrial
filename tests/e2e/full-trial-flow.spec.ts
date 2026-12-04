@@ -1,82 +1,97 @@
 import { expect, test } from "@playwright/test";
 
-const FIXED_PAGINATE_VISITS = `function paginateVisits(visits, options = {}) {
-  const department = typeof options.department === 'string' ? options.department.trim() : '';
-  const minFee = typeof options.minFee === 'number' ? options.minFee : 0;
-  const rawPage = typeof options.page === 'number' ? options.page : 1;
-  const rawPageSize = typeof options.pageSize === 'number' ? options.pageSize : 10;
-  const page = rawPage < 1 ? 1 : Math.floor(rawPage);
-  const pageSize = rawPageSize < 1 ? 10 : Math.floor(rawPageSize);
+const FIXED_CALCULATE_CART_TOTAL = `function calculateCartTotal(items, discountPercent = 0) {
+  let subtotal = 0;
+  let validItems = 0;
 
-  const filtered = visits.filter((v) => {
-    if (v.status !== 'completed') return false;
-    if (department && v.department !== department) return false;
-    return v.feeIdr >= minFee;
-  });
-
-  const sorted = [...filtered].sort((a, b) => (b.feeIdr - a.feeIdr) || (a.id - b.id));
-  const offset = (page - 1) * pageSize;
-  return {
-    items: sorted.slice(offset, offset + pageSize),
-    total: filtered.length,
-    page,
-    totalPages: Math.ceil(filtered.length / pageSize),
-  };
-}`;
-
-const FIXED_NORMALIZE_TRIAGE = `function normalizeTriageQueue(entries) {
-  const byPatient = new Map();
-  for (const item of entries) {
-    if (!item || typeof item.patientId !== 'string' || !item.patientId) continue;
+  for (const item of items) {
     if (
-      typeof item.severityScore !== 'number' ||
-      Number.isNaN(item.severityScore) ||
-      item.severityScore < 0
+      !item ||
+      typeof item.price !== 'number' ||
+      !Number.isFinite(item.price) ||
+      item.price < 0 ||
+      typeof item.qty !== 'number' ||
+      !Number.isFinite(item.qty) ||
+      item.qty <= 0
     ) {
       continue;
     }
-    const arrivalMinute = typeof item.arrivalMinute === 'number' ? item.arrivalMinute : 0;
-    const prev = byPatient.get(item.patientId);
-    if (
-      !prev ||
-      item.severityScore > prev.severityScore ||
-      (item.severityScore === prev.severityScore && arrivalMinute < prev.arrivalMinute)
-    ) {
-      byPatient.set(item.patientId, {
-        patientId: item.patientId,
-        severityScore: item.severityScore,
-        arrivalMinute,
-      });
-    }
+    subtotal += item.price * item.qty;
+    validItems += 1;
   }
 
-  const list = Array.from(byPatient.values());
-  list.sort(
-    (a, b) =>
-      b.severityScore - a.severityScore ||
-      a.arrivalMinute - b.arrivalMinute ||
-      a.patientId.localeCompare(b.patientId)
+  const safeDiscount =
+    typeof discountPercent === 'number' && Number.isFinite(discountPercent)
+      ? Math.min(100, Math.max(0, discountPercent))
+      : 0;
+  const discountAmount = Math.round(subtotal * (safeDiscount / 100));
+  return {
+    subtotal,
+    discountAmount,
+    total: subtotal - discountAmount,
+    validItems,
+  };
+}`;
+
+const FIXED_FILTER_RANK_APPLICANTS = `function filterAndRankApplicants(applicants, options = {}) {
+  const minScore =
+    typeof options.minScore === 'number' && Number.isFinite(options.minScore)
+      ? options.minScore
+      : 0;
+  const track = typeof options.track === 'string' ? options.track.trim() : '';
+  const safeLimit =
+    typeof options.limit === 'number' &&
+    Number.isFinite(options.limit) &&
+    options.limit >= 1
+      ? Math.floor(options.limit)
+      : 10;
+
+  const eligible = applicants.filter((a) => {
+    if (!a || a.disqualified === true) return false;
+    if (typeof a.score !== 'number' || !Number.isFinite(a.score) || a.score < 0) {
+      return false;
+    }
+    if (track && a.track !== track) return false;
+    return a.score >= minScore;
+  });
+
+  const sorted = [...eligible].sort(
+    (a, b) => b.score - a.score || a.durationSec - b.durationSec || a.id - b.id
   );
-  return list.map((item, idx) => ({ ...item, priorityRank: idx + 1 }));
+
+  return sorted.slice(0, safeLimit).map((a, idx) => ({
+    id: a.id,
+    name: a.name,
+    track: a.track,
+    score: a.score,
+    durationSec: a.durationSec,
+    rank: idx + 1,
+  }));
 }`;
 
 function pickStage1Matcher(questionTitle: string): RegExp {
-  if (/Async Loop Closure/i.test(questionTitle)) {
-    return /(?<![\d,])(3,3,3|4,4,4,4|5,5,5,5,5)(?![\d,])/;
+  if (/SQL Injection/i.test(questionTitle)) {
+    return /prepared statement/i;
   }
-  if (/PHP Falsy Index/i.test(questionTitle)) {
-    return /=== false/;
+  if (/Kebocoran API Key/i.test(questionTitle)) {
+    return /dibundel ke browser/i;
   }
-  if (/Specificity/i.test(questionTitle)) {
-    return /ID specificity/;
+  if (/Status HTTP/i.test(questionTitle)) {
+    return /wajib cek if \(!res\.ok\)/i;
   }
-  if (/Shallow Spread/i.test(questionTitle)) {
-    return /(batch-1|trial-x|clinic-a):3/;
+  if (/strpos/i.test(questionTitle)) {
+    return /0 == false/i;
   }
-  if (/Binary Search/i.test(questionTitle)) {
-    return /left = mid \+ 1/;
+  if (/box-sizing/i.test(questionTitle)) {
+    return /box-sizing: border-box/i;
   }
-  return /^B/;
+  if (/Etika & Keamanan/i.test(questionTitle)) {
+    return /data dummy\/anonim/i;
+  }
+  if (/Penggabungan String/i.test(questionTitle)) {
+    return /Number\(inputBiaya\)/i;
+  }
+  return /^A/;
 }
 
 test.describe("The Trial — Full End-to-End Flow", () => {
@@ -128,13 +143,14 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         adminPage.getByRole("heading", { name: "Daftar Batch Ujian" })
       ).toBeVisible();
 
-      // 2. Create batch
+      // 2. Create batch (verifies default 12-question / 6-option preset + 25m duration)
       await adminPage.getByRole("button", { name: "Batch Baru" }).click();
+      await expect(adminPage.getByText("ISI 12 SOAL · 6 OPSI")).toBeVisible();
       await adminPage
         .getByPlaceholder("cth. Seleksi Magang Programmer — Gelombang 1")
         .fill(batchTitle);
       await adminPage
-        .getByPlaceholder("cth. Arena Seleksi Teknis — Durasi 15 Menit")
+        .getByPlaceholder("cth. Arena Seleksi Teknis — Durasi 25 Menit")
         .fill("Verifikasi Full-Stack Playwright");
       await adminPage
         .getByPlaceholder("dibuat otomatis jika kosong (huruf, angka, tanda hubung)")
@@ -211,11 +227,11 @@ test.describe("The Trial — Full End-to-End Flow", () => {
 
       await candidatePage.waitForURL("**/arena", { timeout: 20_000 });
       await expect(
-        candidatePage.getByText(/BABAK 01 · SOAL 1 DARI 5/)
+        candidatePage.getByText(/BABAK 01 · SOAL 1 DARI 7/)
       ).toBeVisible();
 
-      // 7. Candidate completes Stage 1 (5 questions)
-      for (let idx = 0; idx < 5; idx += 1) {
+      // 7. Candidate completes Stage 1 (7 questions, 6 options A-F each)
+      for (let idx = 0; idx < 7; idx += 1) {
         if (idx > 0) {
           await candidatePage
             .getByRole("button", { name: new RegExp(`^Q${idx + 1}$`) })
@@ -223,7 +239,7 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         }
         await expect(
           candidatePage.getByText(
-            new RegExp(`BABAK 01 · SOAL ${idx + 1} DARI 5`)
+            new RegExp(`BABAK 01 · SOAL ${idx + 1} DARI 7`)
           )
         ).toBeVisible();
 
@@ -237,7 +253,7 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         await optionBtn.click();
       }
 
-      await expect(candidatePage.getByText("5/5 terjawab")).toBeVisible();
+      await expect(candidatePage.getByText("7/7 terjawab")).toBeVisible();
       await candidatePage
         .getByRole("button", { name: /Kunci Babak 1 & Lanjut ke Babak 2/ })
         .click();
@@ -245,9 +261,9 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         .getByRole("button", { name: "Konfirmasi & Lanjut" })
         .click();
 
-      // 8. Candidate executes live SQL in Stage 2 (sql.js) & submits
+      // 8. Candidate executes 3 live SQL queries in Stage 2 (sql.js) & submits
       await expect(
-        candidatePage.getByText(/BABAK 02 · QUERY 1 DARI 2/)
+        candidatePage.getByText(/BABAK 02 · QUERY 1 DARI 3/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
@@ -255,18 +271,15 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         .locator("p.text-sm.leading-relaxed")
         .first()
         .innerText();
-      const cutoffMatch = sqlPrompt1.match(/(\d{4}-\d{2}-\d{2})/);
-      const minVisitsMatch = sqlPrompt1.match(/minimal\s+(\d+)\s+kunjungan/i);
-      const cutoffDate = cutoffMatch?.[1] ?? "2026-10-01";
-      const minVisits = minVisitsMatch?.[1] ?? "3";
+      const cityMatch = sqlPrompt1.match(/kota\s+'([^']+)'/i);
+      const minYearMatch = sqlPrompt1.match(/tahun\s+(\d{4})/i);
+      const city = cityMatch?.[1] ?? "Cirebon";
+      const minYear = minYearMatch?.[1] ?? "1995";
 
-      const sqlQuery1 = `SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue
-FROM visits v
-JOIN doctors d ON d.id = v.doctor_id
-WHERE v.status = 'completed' AND v.visit_date >= '${cutoffDate}'
-GROUP BY d.department
-HAVING COUNT(*) >= ${minVisits}
-ORDER BY total_revenue DESC, d.department ASC`;
+      const sqlQuery1 = `SELECT mrn, full_name, birth_year
+FROM patients
+WHERE city = '${city}' AND birth_year >= ${minYear}
+ORDER BY birth_year DESC, full_name ASC`;
 
       await candidatePage
         .getByPlaceholder("Tulis query SELECT Anda di sini...")
@@ -276,12 +289,12 @@ ORDER BY total_revenue DESC, d.department ASC`;
         candidatePage.getByText(/\d+ baris · \d+ms/)
       ).toBeVisible({ timeout: 20_000 });
       await expect(
-        candidatePage.locator("table thead th", { hasText: "department" })
+        candidatePage.locator("table thead th", { hasText: "mrn" })
       ).toBeVisible();
 
       await candidatePage.getByRole("button", { name: /^SQL 2/ }).click();
       await expect(
-        candidatePage.getByText(/BABAK 02 · QUERY 2 DARI 2/)
+        candidatePage.getByText(/BABAK 02 · QUERY 2 DARI 3/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
@@ -289,12 +302,46 @@ ORDER BY total_revenue DESC, d.department ASC`;
         .locator("p.text-sm.leading-relaxed")
         .first()
         .innerText();
-      const severityMatch = sqlPrompt2.match(/'(severe|moderate|mild)'/i);
-      const minFeeMatch = sqlPrompt2.match(/>=\s*(\d+)/);
+      const cutoffMatch = sqlPrompt2.match(/(\d{4}-\d{2}-\d{2})/);
+      const minVisitsMatch = sqlPrompt2.match(/minimal\s+(\d+)\s+kunjungan/i);
+      const cutoffDate = cutoffMatch?.[1] ?? "2026-10-01";
+      const minVisits = minVisitsMatch?.[1] ?? "3";
+
+      const sqlQuery2 = `SELECT d.department, COUNT(*) AS total_visits, SUM(v.fee_idr) AS total_revenue
+FROM visits v
+JOIN doctors d ON d.id = v.doctor_id
+WHERE v.status = 'completed' AND v.visit_date >= '${cutoffDate}'
+GROUP BY d.department
+HAVING COUNT(*) >= ${minVisits}
+ORDER BY total_revenue DESC, d.department ASC`;
+
+      await candidatePage
+        .getByPlaceholder("Tulis query SELECT Anda di sini...")
+        .fill(sqlQuery2);
+      await candidatePage.getByRole("button", { name: /Jalankan Query/ }).click();
+      await expect(
+        candidatePage.getByText(/\d+ baris · \d+ms/)
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        candidatePage.locator("table thead th", { hasText: "department" })
+      ).toBeVisible();
+
+      await candidatePage.getByRole("button", { name: /^SQL 3/ }).click();
+      await expect(
+        candidatePage.getByText(/BABAK 02 · QUERY 3 DARI 3/)
+      ).toBeVisible();
+      await candidatePage.waitForTimeout(80);
+
+      const sqlPrompt3 = await candidatePage
+        .locator("p.text-sm.leading-relaxed")
+        .first()
+        .innerText();
+      const severityMatch = sqlPrompt3.match(/'(severe|moderate|mild)'/i);
+      const minFeeMatch = sqlPrompt3.match(/>=\s*(\d+)/);
       const targetSeverity = severityMatch?.[1] ?? "severe";
       const minFee = minFeeMatch?.[1] ?? "220000";
 
-      const sqlQuery2 = `SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr
+      const sqlQuery3 = `SELECT p.full_name AS patient_name, d.full_name AS doctor_name, dg.icd_code, v.fee_idr
 FROM visits v
 JOIN patients p ON p.id = v.patient_id
 JOIN doctors d ON d.id = v.doctor_id
@@ -304,7 +351,7 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
 
       await candidatePage
         .getByPlaceholder("Tulis query SELECT Anda di sini...")
-        .fill(sqlQuery2);
+        .fill(sqlQuery3);
       await candidatePage.getByRole("button", { name: /Jalankan Query/ }).click();
       await expect(
         candidatePage.getByText(/\d+ baris · \d+ms/)
@@ -320,13 +367,13 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
         .getByRole("button", { name: "Konfirmasi & Lanjut" })
         .click();
 
-      // 9. Candidate debugs Stage 3 in Web Worker + completes 45s Defense + Final Submit
+      // 9. Candidate debugs Stage 3 in Web Worker + completes 6-choice 45s Defense + Final Submit
       await expect(
         candidatePage.getByText(/TAHAP 03 · TUGAS 1 DARI 2/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
-      await candidatePage.locator("textarea").fill(FIXED_PAGINATE_VISITS);
+      await candidatePage.locator("textarea").fill(FIXED_CALCULATE_CART_TOTAL);
       await candidatePage
         .getByRole("button", { name: /Jalankan Uji Contoh/ })
         .click();
@@ -341,7 +388,7 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
         candidatePage.getByText(/Rapid Code Defense · Khusus Teks/)
       ).toBeVisible();
       await candidatePage
-        .locator("button", { hasText: /Array\.prototype\.sort memutasi/ })
+        .locator("button", { hasText: /falsy sehingga item gratis/i })
         .click();
       await candidatePage
         .getByRole("button", { name: "Konfirmasi Jawaban Defense" })
@@ -356,7 +403,9 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
-      await candidatePage.locator("textarea").fill(FIXED_NORMALIZE_TRIAGE);
+      await candidatePage
+        .locator("textarea")
+        .fill(FIXED_FILTER_RANK_APPLICANTS);
       await candidatePage
         .getByRole("button", { name: /Jalankan Uji Contoh/ })
         .click();
@@ -371,7 +420,9 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
         candidatePage.getByText(/Rapid Code Defense · Khusus Teks/)
       ).toBeVisible();
       await candidatePage
-        .locator("button", { hasText: /angka 0 bersifat falsy/ })
+        .locator("button", {
+          hasText: /Array\.prototype\.sort memutasi array asal sekaligus/i,
+        })
         .click();
       await candidatePage
         .getByRole("button", { name: "Konfirmasi Jawaban Defense" })

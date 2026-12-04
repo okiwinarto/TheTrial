@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import {
   getDefaultBatchQuestions,
+  getQuestionBankByPreset,
   type Stage1QuestionConfig,
   type Stage3QuestionConfig,
 } from "@/lib/seed/default-questions";
@@ -49,30 +50,35 @@ describe("variants, trust score, and ranking", () => {
     expect(c1a).toEqual(c1b);
 
     if (c1a.stage !== 1) throw new Error("Expected Stage 1 client payload");
+    expect(c1a.options).toHaveLength(6);
     const matchedOpt1 = c1a.options.find((o) => o.id === sv1a.correctAnswer);
     expect(matchedOpt1).toBeDefined();
-    // In Stage 1 Q1, correct answer is the REPEATED pattern (e.g. "3,3,3", "4,4,4,4", "5,5,5,5,5")
-    expect(matchedOpt1!.label).toMatch(/^(\d,)+\d$/);
-    const uniqueParts = new Set(matchedOpt1!.label.split(","));
-    expect(uniqueParts.size).toBe(1);
+    expect(matchedOpt1!.label).toContain("prepared statement");
 
-    // Across multiple seeds, Stage 1 correct letter varies (not stuck on B)
+    // Across multiple seeds, Stage 1 and Stage 3 Defense letters vary across A-F (including E/F)
     const s1Letters = new Set<string>();
     const s3DefenseLetters = new Set<string>();
-    for (let seed = 1; seed <= 30; seed++) {
+    for (let seed = 1; seed <= 40; seed++) {
       const sv1 = materializeQuestionForServer({ ...s1, id: 10 }, seed);
       if (sv1.correctAnswer) s1Letters.add(sv1.correctAnswer);
 
       const cl3 = materializeQuestionForClient({ ...s3, id: 20 }, seed);
       const sv3 = materializeQuestionForServer({ ...s3, id: 20 }, seed);
       if (cl3.stage !== 3) throw new Error("Expected Stage 3 client payload");
+      expect(cl3.defenseOptions).toHaveLength(6);
       const matchedDef = cl3.defenseOptions.find((o) => o.id === sv3.defenseCorrectAnswer);
       expect(matchedDef).toBeDefined();
-      expect(matchedDef!.label).toContain("Array.prototype.sort");
+      expect(matchedDef!.label).toContain("falsy");
       if (sv3.defenseCorrectAnswer) s3DefenseLetters.add(sv3.defenseCorrectAnswer);
     }
-    expect(s1Letters.size).toBeGreaterThan(1);
-    expect(s3DefenseLetters.size).toBeGreaterThan(1);
+    expect(s1Letters.size).toBeGreaterThan(2);
+    expect(s3DefenseLetters.size).toBeGreaterThan(2);
+    expect(s1Letters.has("E") || s1Letters.has("F")).toBe(true);
+
+    // Legacy 4-choice bank continues shuffling cleanly within A-D
+    const legacyS1 = getQuestionBankByPreset("legacy_clinic_v1").find((q) => q.stage === 1)!;
+    const legacySv = materializeQuestionForServer({ ...legacyS1, id: 99 }, 42);
+    expect(legacySv.correctAnswer).toMatch(/^[ABCD]$/);
   });
 
   it("exposes all ServerQuestionSpec fields and supports DB configJson row shape", () => {
@@ -95,20 +101,20 @@ describe("variants, trust score, and ranking", () => {
     };
 
     const s1Spec = materializeQuestionForServer({ ...q1, id: 1 }, 777);
-    expect(s1Spec.correctAnswer).toMatch(/^[ABCD]$/);
-    expect((q1.config as Stage1QuestionConfig).options).toHaveLength(4);
+    expect(s1Spec.correctAnswer).toMatch(/^[ABCDEF]$/);
+    expect((q1.config as Stage1QuestionConfig).options).toHaveLength(6);
 
     const s2Spec = materializeQuestionForServer(dbRowQ2, 777);
     expect(s2Spec.referenceSql).toContain("SELECT");
     expect(s2Spec.datasetSql).toContain("CREATE TABLE patients");
-    expect(s2Spec.expectedColumns).toEqual(["department", "total_visits", "total_revenue"]);
+    expect(s2Spec.expectedColumns).toEqual(["mrn", "full_name", "birth_year"]);
     expect(s2Spec.orderMatters).toBe(true);
 
     const s3Spec = materializeQuestionForServer({ ...q3, id: 3 }, 777);
     expect(s3Spec.entryFunctionName).toBe((q3.config as Stage3QuestionConfig).entryFunctionName);
     expect(s3Spec.hiddenTests?.length).toBeGreaterThan(0);
-    expect(s3Spec.defenseCorrectAnswer).toMatch(/^[ABCD]$/);
-    expect(s3Spec.points).toBe(20);
+    expect(s3Spec.defenseCorrectAnswer).toMatch(/^[ABCDEF]$/);
+    expect(s3Spec.points).toBe(17.5);
   });
 
   it("applies exact Zoom-safe trust score deductions and burst detection", () => {

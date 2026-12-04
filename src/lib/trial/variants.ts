@@ -100,7 +100,7 @@ export interface ServerQuestionSpec {
   defenseCorrectAnswer?: ChoiceId;
 }
 
-const CHOICE_LETTERS: readonly ChoiceId[] = ["A", "B", "C", "D"];
+const CHOICE_LETTERS: readonly ChoiceId[] = ["A", "B", "C", "D", "E", "F"];
 
 /**
  * Derives a deterministic 32-bit PRNG seed from participant variantSeed and question identity

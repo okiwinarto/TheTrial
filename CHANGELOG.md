@@ -2,6 +2,19 @@
 
 All notable changes to **The Trial** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-04
+
+### Added
+- New default 12-question (`100 pts`, `25 min / 1500s`) IT Programmer Intern Fullstack & Vibe Coding/AI question bank (`getInternFullstackAiQuestions` / preset `intern_fullstack_ai_v2` in `src/lib/seed/default-questions.ts`):
+  - **Stage 1 (`35 pts`)**: 7 Canvas MC questions with **6 choices (`A–F`)** covering PHP prepared statements vs SQL injection, frontend `NEXT_PUBLIC_` AI API key leaks, `fetch()` `!res.ok` HTTP handling, PHP `strpos` `0 == false`, CSS `box-sizing: border-box`, vibe-coding security/data hygiene, and numeric form input coercion.
+  - **Stage 2 (`30 pts`)**: 3 progressive clinic SQL queries (`10 pts` each) from filtered patient lookups to `JOIN` + `GROUP BY` + `HAVING` and multi-table diagnosis reports.
+  - **Stage 3 (`35 pts`)**: 2 Vibe-Coding AI bug-fix tasks (`calculateCartTotal` and `filterAndRankApplicants`, `12.5 pts` debug + `5 pts` 6-choice 45s Rapid Code Defense each).
+- Question bank preset selector in the Proctor batch creation form (`src/app/admin/page.tsx` and `POST /api/admin/batches`) keeping the legacy 9-question clinic bank (`legacy_clinic_v1`, 4 options `A–D`, `15 min / 900s`) selectable alongside the new default bank and existing batch cloning.
+
+### Changed
+- Extended `ChoiceId`, option shuffling (`src/lib/trial/variants.ts`), API validation schemas (`src/lib/validation/admin-schemas.ts`), Arena draft hydration (`src/app/arena/page.tsx`), Stage 3 defense modal layout (`src/components/arena/Stage3DebugView.tsx`), and the Stage 1 Admin Question Editor/Builder (`src/app/admin/batches/[id]/questions/page.tsx`) to support both 4-choice (`A–D`) and 6-choice (`A–F`) questions seamlessly.
+- Updated landing page metadata & stage overview (`src/app/page.tsx`, `src/app/layout.tsx`), unit tests (`tests/unit/schema-and-seed.test.ts`, `trial-core.test.ts`, `graders.test.ts`, `admin-api.test.ts`), Playwright E2E flow (`tests/e2e/full-trial-flow.spec.ts`), `README.md`, and `package.json` to `1.2.0`.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

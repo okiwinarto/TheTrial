@@ -27,7 +27,7 @@ import {
   buildSafeSyncBatches,
 } from "@/lib/client/replay-recorder";
 import { preloadSqlWasm } from "@/lib/client/sql-browser";
-import type { ChoiceId } from "@/lib/seed/default-questions";
+import { isChoiceId, type ChoiceId } from "@/lib/seed/default-questions";
 import type {
   ClientQuestionPayload,
   ClientStage1QuestionPayload,
@@ -272,7 +272,7 @@ export default function ArenaPage() {
         for (const q of payload.questions) {
           const draft = draftMap.get(q.id);
           const opt = draft?.answerPayload?.selectedOption;
-          if (opt === "A" || opt === "B" || opt === "C" || opt === "D") {
+          if (isChoiceId(opt)) {
             nextS1[q.id] = opt;
           }
         }
@@ -310,10 +310,7 @@ export default function ArenaPage() {
               : q.code;
           const isCodeLocked = Boolean(draft?.answerPayload?.codeLocked);
           const defOpt = draft?.defenseAnswer?.selectedOption;
-          const validDef =
-            defOpt === "A" || defOpt === "B" || defOpt === "C" || defOpt === "D"
-              ? defOpt
-              : undefined;
+          const validDef = isChoiceId(defOpt) ? defOpt : undefined;
 
           nextCode[q.id] = savedCode;
           nextLocked[q.id] = isCodeLocked;

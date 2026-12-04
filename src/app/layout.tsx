@@ -18,9 +18,9 @@ const jetbrainsMono = JetBrains_Mono({
 const appName = process.env.NEXT_PUBLIC_APP_NAME || "The Trial";
 
 export const metadata: Metadata = {
-  title: `${appName} — Arena Seleksi Teknis 15 Menit`,
+  title: `${appName} — Arena Seleksi Teknis Programmer Magang`,
   description:
-    "Platform seleksi teknis 3 babak berdurasi 15 menit: analisis kode pada Canvas anti-salin, query SQLite WASM di browser, dan debugging JavaScript terisolasi.",
+    "Platform seleksi teknis 3 babak untuk calon programmer magang: audit kode & keamanan AI pada Canvas anti-salin, query SQLite WASM di browser, dan debugging JavaScript terisolasi.",
 };
 
 export default function RootLayout({

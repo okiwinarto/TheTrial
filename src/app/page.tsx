@@ -11,11 +11,11 @@ export default function HomePage() {
   const stages = [
     {
       code: t("BABAK 01", "STAGE 01"),
-      title: t("Canvas & Logika Kode", "Canvas & Logic"),
-      points: t("25 poin", "25 pts"),
+      title: t("Canvas Fullstack & Audit AI", "Fullstack Canvas & AI Review"),
+      points: t("35 poin", "35 pts"),
       summary: t(
-        "5 soal cepat membaca & menganalisis kode JavaScript, PHP, HTML/CSS, dan logika algoritma.",
-        "5 timed questions across JavaScript, PHP, HTML/CSS, and algorithmic reasoning."
+        "7 soal cepat (6 opsi A–F) seputar PHP/JS, HTML/CSS, keamanan web, serta review bug & risiko kode hasil vibe coding.",
+        "7 timed questions (6 options A–F) on PHP/JS, HTML/CSS, web security, and AI/vibe-coding bug & safety review."
       ),
       icon: ShieldCheck,
       accent:
@@ -24,10 +24,10 @@ export default function HomePage() {
     {
       code: t("BABAK 02", "STAGE 02"),
       title: t("Query SQL Klinik Langsung", "Live Clinic SQL"),
-      points: t("35 poin", "35 pts"),
+      points: t("30 poin", "30 pts"),
       summary: t(
-        "2 tugas query SQL operasional yang dieksekusi langsung di browser menggunakan SQLite WASM.",
-        "2 operational SQL queries executed locally in-browser via SQLite WASM."
+        "3 tugas query SQL praktis dari filter dasar hingga JOIN & agregasi yang dijalankan langsung di browser via SQLite WASM.",
+        "3 practical SQL queries from basic filtering to JOINs & aggregations executed locally in-browser via SQLite WASM."
       ),
       icon: Database,
       accent:
@@ -35,11 +35,11 @@ export default function HomePage() {
     },
     {
       code: t("BABAK 03", "STAGE 03"),
-      title: t("Debugging Web & Code Defense", "Web Debugging & Defense"),
-      points: t("40 poin", "40 pts"),
+      title: t("Debug Kode AI & Code Defense", "AI Code Debug & Defense"),
+      points: t("35 poin", "35 pts"),
       summary: t(
-        "2 perbaikan bug logika JavaScript di Web Worker terisolasi plus verifikasi pemahaman 45 detik.",
-        "2 pure-logic JavaScript fixes in an isolated Web Worker plus 45-second Code Defense."
+        "2 perbaikan bug kode hasil AI di Web Worker terisolasi plus verifikasi pemahaman 45 detik (6 opsi A–F).",
+        "2 fixes on AI-generated JavaScript bugs in an isolated Web Worker plus 45-second Code Defense (6 options A–F)."
       ),
       icon: Code2,
       accent:
@@ -59,7 +59,7 @@ export default function HomePage() {
               THE TRIAL
             </span>
             <span className="hidden sm:inline-block rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
-              {t("ARENA 900 DETIK", "900s ARENA")}
+              {t("DARK ARENA", "DARK ARENA")}
             </span>
           </div>
 
@@ -88,16 +88,16 @@ export default function HomePage() {
             <Timer className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
             <span>
               {t(
-                "SESI OTORITATIF 15:00 · KUNCI BABAK SATU ARAH · 100 POIN",
-                "15:00 AUTHORITATIVE SESSION · ONE-WAY STAGE LOCK · 100 PTS"
+                "SESI OTORITATIF · KUNCI BABAK SATU ARAH · 100 POIN",
+                "AUTHORITATIVE SESSION · ONE-WAY STAGE LOCK · 100 PTS"
               )}
             </span>
           </div>
 
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-5xl">
             {t(
-              "Seleksi teknis 15 menit yang fokus, objektif, dan bebas ribet.",
-              "Focused 15-minute technical screening without workspace friction."
+              "Seleksi teknis programmer magang yang objektif, cepat, dan teruji.",
+              "Objective, practical technical screening for IT programmer interns."
             )}
           </h1>
 

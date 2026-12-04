@@ -2,7 +2,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db/index";
 import { ensureDatabaseReady } from "@/db/migrate";
 import { batches, participants, questions } from "@/db/schema";
-import { getDefaultBatchQuestions } from "@/lib/seed/default-questions";
+import { getQuestionBankByPreset } from "@/lib/seed/default-questions";
 import {
   jsonNoStore,
   parseJsonBody,
@@ -91,7 +91,8 @@ export async function POST(request: Request) {
   try {
     await ensureDatabaseReady();
     const db = getDb();
-    const { title, subtitle, slug, durationSeconds, cloneFromBatchId } = parsed.data;
+    const { title, subtitle, slug, durationSeconds, questionBankPreset, cloneFromBatchId } =
+      parsed.data;
     const resolvedSlug = (slug?.toLowerCase() || deriveBatchSlug(title)).slice(0, 120);
 
     const result = await db.transaction(async (tx) => {
@@ -146,7 +147,7 @@ export async function POST(request: Request) {
           isActive: q.isActive,
         }));
       } else {
-        sourceQuestions = getDefaultBatchQuestions().map((q) => ({
+        sourceQuestions = getQuestionBankByPreset(questionBankPreset).map((q) => ({
           stage: q.stage,
           orderIndex: q.orderIndex,
           type: q.type,
