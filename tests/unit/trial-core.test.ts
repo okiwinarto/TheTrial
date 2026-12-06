@@ -9,6 +9,7 @@ import {
 import {
   materializeQuestionForClient,
   materializeQuestionForServer,
+  orderStageQuestionsForCandidate,
 } from "@/lib/trial/variants";
 import {
   calculateIntegrityDeduction,
@@ -175,6 +176,52 @@ describe("variants, trust score, and ranking", () => {
       { id: 1, name: "Finished", technicalScore: 50, completionSeconds: 890, trustScore: 80, isFrozen: false },
     ]);
     expect(ranked.map((r) => r.name)).toEqual(["Finished", "Unfinished"]);
+  });
+
+  it("deterministically shuffles Stage 0 question order per variantSeed and ranks 4-stage batches 70% Technical + 30% Knowledge", () => {
+    const seeded = getDefaultBatchQuestions();
+    const s0Rows = seeded
+      .filter((q) => q.stage === 0)
+      .map((q, idx) => ({ id: idx + 1, stage: q.stage, orderIndex: q.orderIndex }));
+    const s1Rows = seeded
+      .filter((q) => q.stage === 1)
+      .map((q, idx) => ({ id: 100 + idx, stage: q.stage, orderIndex: q.orderIndex }));
+
+    const orderA1 = orderStageQuestionsForCandidate(s0Rows, 10101);
+    const orderA2 = orderStageQuestionsForCandidate(s0Rows, 10101);
+    const orderB = orderStageQuestionsForCandidate(s0Rows, 90909);
+    expect(orderA1.map((q) => q.id)).toEqual(orderA2.map((q) => q.id));
+    expect(orderA1.map((q) => q.id)).not.toEqual(orderB.map((q) => q.id));
+    expect(orderStageQuestionsForCandidate(s1Rows, 10101).map((q) => q.id)).toEqual(
+      s1Rows.map((q) => q.id)
+    );
+
+    const ranked = rankParticipants(
+      [
+        {
+          id: 1,
+          name: "Balanced",
+          technicalScore: 90,
+          knowledgeScore: 100,
+          completionSeconds: 900,
+          trustScore: 100,
+          isFrozen: false,
+        },
+        {
+          id: 2,
+          name: "TechOnly",
+          technicalScore: 95,
+          knowledgeScore: 40,
+          completionSeconds: 900,
+          trustScore: 100,
+          isFrozen: false,
+        },
+      ],
+      { hasKnowledgeStage: true }
+    );
+    expect(ranked[0]?.name).toBe("Balanced");
+    expect(ranked[0]?.finalScore).toBe(93); // 0.7*90 + 0.3*100
+    expect(ranked[1]?.finalScore).toBe(78.5); // 0.7*95 + 0.3*40
   });
 
   it("breaks ties by trustScore DESC and id ASC when multiple peers have null completionSeconds", () => {

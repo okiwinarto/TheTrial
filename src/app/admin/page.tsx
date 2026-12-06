@@ -35,6 +35,7 @@ interface BatchItem {
   title: string;
   subtitle: string;
   durationSeconds: number;
+  knowledgeDurationSeconds?: number;
   status: BatchStatus;
   startedAt: string | null;
   endsAt: string | null;
@@ -46,6 +47,13 @@ interface BatchItem {
   questionCount: number;
   activeQuestionCount: number;
 }
+
+const KNOWLEDGE_DURATION_PRESETS = [
+  { label: "5m", seconds: 300 },
+  { label: "8m", seconds: 480 },
+  { label: "10m", seconds: 600 },
+  { label: "12m", seconds: 720 },
+] as const;
 
 const DURATION_PRESETS = [
   { label: "15m", seconds: 900 },
@@ -73,6 +81,7 @@ export default function AdminBatchesPage() {
   const [subtitle, setSubtitle] = useState("");
   const [slug, setSlug] = useState("");
   const [durationSeconds, setDurationSeconds] = useState(1500);
+  const [knowledgeDurationSeconds, setKnowledgeDurationSeconds] = useState(600);
   const [questionBankSource, setQuestionBankSource] = useState<string>(
     DEFAULT_PRESET_SOURCE
   );
@@ -82,6 +91,7 @@ export default function AdminBatchesPage() {
   const [editTitle, setEditTitle] = useState("");
   const [editSubtitle, setEditSubtitle] = useState("");
   const [editDuration, setEditDuration] = useState(1500);
+  const [editKnowledgeDuration, setEditKnowledgeDuration] = useState(0);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const loadBatches = useCallback(async () => {
@@ -132,6 +142,7 @@ export default function AdminBatchesPage() {
     setSubtitle(source.subtitle);
     setSlug("");
     setDurationSeconds(source.durationSeconds);
+    setKnowledgeDurationSeconds(source.knowledgeDurationSeconds ?? 0);
     setQuestionBankSource(`clone:${source.id}`);
     setShowCreate(true);
     setNotice(null);
@@ -145,6 +156,14 @@ export default function AdminBatchesPage() {
       const found = QUESTION_BANK_PRESETS.find((p) => p.id === presetId);
       if (found) {
         setDurationSeconds(found.defaultDurationSeconds);
+        setKnowledgeDurationSeconds(found.defaultKnowledgeDurationSeconds);
+      }
+    } else if (nextSource.startsWith("clone:")) {
+      const cloneId = Number(nextSource.slice(6));
+      const found = batches.find((b) => b.id === cloneId);
+      if (found) {
+        setDurationSeconds(found.durationSeconds);
+        setKnowledgeDurationSeconds(found.knowledgeDurationSeconds ?? 0);
       }
     }
   }
@@ -154,6 +173,7 @@ export default function AdminBatchesPage() {
     setEditTitle(batch.title);
     setEditSubtitle(batch.subtitle);
     setEditDuration(batch.durationSeconds);
+    setEditKnowledgeDuration(batch.knowledgeDurationSeconds ?? 0);
     setError(null);
   }
 
@@ -169,6 +189,10 @@ export default function AdminBatchesPage() {
       title: title.trim(),
       subtitle: subtitle.trim(),
       durationSeconds: Number(durationSeconds) || 1500,
+      knowledgeDurationSeconds: Math.max(
+        0,
+        Number(knowledgeDurationSeconds) || 0
+      ),
     };
     if (slug.trim()) payload.slug = slug.trim();
     if (questionBankSource.startsWith("clone:")) {
@@ -205,6 +229,7 @@ export default function AdminBatchesPage() {
     setSubtitle("");
     setSlug("");
     setDurationSeconds(1500);
+    setKnowledgeDurationSeconds(600);
     setQuestionBankSource(DEFAULT_PRESET_SOURCE);
     setNotice(
       pickText(
@@ -228,6 +253,12 @@ export default function AdminBatchesPage() {
     };
     if (batch.status === "draft" || batch.status === "lobby") {
       body.durationSeconds = Number(editDuration) || batch.durationSeconds;
+      if ((batch.knowledgeDurationSeconds ?? 0) > 0 || editKnowledgeDuration > 0) {
+        body.knowledgeDurationSeconds = Math.max(
+          0,
+          Number(editKnowledgeDuration) || 0
+        );
+      }
     }
 
     const res = await adminFetchJson<{ batch: BatchItem }>(
@@ -299,6 +330,7 @@ export default function AdminBatchesPage() {
                 setShowCreate((prev) => !prev);
                 setQuestionBankSource(DEFAULT_PRESET_SOURCE);
                 setDurationSeconds(1500);
+                setKnowledgeDurationSeconds(600);
               }}
               className="inline-flex items-center gap-1.5 rounded bg-[var(--status-clean)] px-4 py-2 text-xs font-semibold text-[#05130D] transition-opacity hover:opacity-90"
             >
@@ -412,7 +444,9 @@ export default function AdminBatchesPage() {
 
               <div className="space-y-1.5">
                 <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  {t("Durasi (detik)", "Duration (seconds)")}
+                  {knowledgeDurationSeconds > 0
+                    ? t("Durasi Babak Teknis (detik)", "Technical Duration (seconds)")
+                    : t("Durasi (detik)", "Duration (seconds)")}
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
@@ -439,6 +473,45 @@ export default function AdminBatchesPage() {
                   ))}
                 </div>
               </div>
+
+              {knowledgeDurationSeconds > 0 && (
+                <div className="space-y-1.5 md:col-span-2">
+                  <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    {t(
+                      "Durasi Khusus Babak 1 Wawasan (detik)",
+                      "Stage 1 Knowledge Timer (seconds)"
+                    )}
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="number"
+                      min={60}
+                      max={3600}
+                      value={knowledgeDurationSeconds}
+                      onChange={(e) =>
+                        setKnowledgeDurationSeconds(Number(e.target.value))
+                      }
+                      className="w-28 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-sm text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                    />
+                    {KNOWLEDGE_DURATION_PRESETS.map((preset) => (
+                      <button
+                        key={preset.seconds}
+                        type="button"
+                        onClick={() =>
+                          setKnowledgeDurationSeconds(preset.seconds)
+                        }
+                        className={`rounded border px-2.5 py-1.5 font-mono text-xs ${
+                          knowledgeDurationSeconds === preset.seconds
+                            ? "border-[var(--accent-focus)]/50 bg-[var(--accent-focus)]/10 text-[var(--accent-focus)]"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -589,9 +662,9 @@ export default function AdminBatchesPage() {
                           <span>slug: {batch.slug}</span>
                           <span>
                             {t("durasi:", "duration:")}{" "}
-                            {formatSecondsClock(batch.durationSeconds)} (
-                            {batch.durationSeconds}
-                            {t(" dtk", "s")})
+                            {(batch.knowledgeDurationSeconds ?? 0) > 0
+                              ? `${formatSecondsClock(batch.knowledgeDurationSeconds)} + ${formatSecondsClock(batch.durationSeconds)}`
+                              : `${formatSecondsClock(batch.durationSeconds)} (${batch.durationSeconds}${t(" dtk", "s")})`}
                           </span>
                           <span>
                             {t("peserta:", "candidates:")} {batch.participantCount} total ·{" "}

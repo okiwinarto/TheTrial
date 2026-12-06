@@ -50,6 +50,7 @@ export interface Stage3DebugViewProps {
   onCompleteDefense: (questionId: number) => Promise<void>;
   onSubmitExam: () => Promise<void>;
   isSubmitting: boolean;
+  displayStageNumber?: number;
 }
 
 function formatJsonPreview(value: unknown): string {
@@ -68,6 +69,7 @@ export function Stage3DebugView({
   defenseByQuestion,
   defenseLockedByQuestion,
   onChangeCode,
+  displayStageNumber = 3,
   onLockCode,
   onSelectDefense,
   onCompleteDefense,
@@ -327,8 +329,8 @@ export function Stage3DebugView({
               <div>
                 <div className="font-mono text-xs text-[var(--status-warn)]">
                   {t(
-                    `TAHAP 03 · TUGAS ${safeIndex + 1} DARI ${questions.length}`,
-                    `STAGE 03 · TASK ${safeIndex + 1} OF ${questions.length}`
+                    `${displayStageNumber === 4 ? "BABAK 04" : "TAHAP 03"} · TUGAS ${safeIndex + 1} DARI ${questions.length}`,
+                    `STAGE 0${displayStageNumber} · TASK ${safeIndex + 1} OF ${questions.length}`
                   )}
                 </div>
                 <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">

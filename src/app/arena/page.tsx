@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   Wifi,
 } from "lucide-react";
+import { Stage0KnowledgeView } from "@/components/arena/Stage0KnowledgeView";
 import { Stage1View } from "@/components/arena/Stage1View";
 import { Stage2SqlView } from "@/components/arena/Stage2SqlView";
 import { Stage3DebugView } from "@/components/arena/Stage3DebugView";
@@ -30,6 +31,7 @@ import { preloadSqlWasm } from "@/lib/client/sql-browser";
 import { isChoiceId, type ChoiceId } from "@/lib/seed/default-questions";
 import type {
   ClientQuestionPayload,
+  ClientStage0QuestionPayload,
   ClientStage1QuestionPayload,
   ClientStage2QuestionPayload,
   ClientStage3QuestionPayload,
@@ -41,6 +43,9 @@ interface ArenaStatusPayload {
   title: string;
   subtitle: string;
   durationSeconds: number;
+  knowledgeDurationSeconds?: number;
+  hasKnowledgeStage?: boolean;
+  timerScope?: "knowledge" | "technical";
   endsAt: string | null;
   serverNow: string;
   frozen: boolean;
@@ -61,7 +66,9 @@ interface StageDraftPayload {
 }
 
 interface ArenaStagePayload {
-  stage: 1 | 2 | 3;
+  stage: 0 | 1 | 2 | 3;
+  hasKnowledgeStage?: boolean;
+  timerScope?: "knowledge" | "technical";
   endsAt: string | null;
   serverNow: string;
   questions: ClientQuestionPayload[];
@@ -127,7 +134,11 @@ export default function ArenaPage() {
   const [batchSubtitle, setBatchSubtitle] = useState("");
   const [participantId, setParticipantId] = useState<number>(0);
   const [participantName, setParticipantName] = useState("");
-  const [currentStage, setCurrentStage] = useState<1 | 2 | 3>(1);
+  const [currentStage, setCurrentStage] = useState<0 | 1 | 2 | 3>(1);
+  const [hasKnowledgeStage, setHasKnowledgeStage] = useState(false);
+  const [timerScope, setTimerScope] = useState<"knowledge" | "technical">(
+    "technical"
+  );
   const [questions, setQuestions] = useState<ClientQuestionPayload[]>([]);
   const [frozenReason, setFrozenReason] = useState<string | null>(null);
 
@@ -137,8 +148,12 @@ export default function ArenaPage() {
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "error">("idle");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [autoSubmitting, setAutoSubmitting] = useState(false);
+  const [stage0AutoAdvancing, setStage0AutoAdvancing] = useState(false);
 
-  // Stage 1 / 2 / 3 candidate answer states
+  // Stage 0 / 1 / 2 / 3 candidate answer states
+  const [stage0Answers, setStage0Answers] = useState<
+    Record<number, ChoiceId | undefined>
+  >({});
   const [stage1Answers, setStage1Answers] = useState<
     Record<number, ChoiceId | undefined>
   >({});
@@ -157,9 +172,10 @@ export default function ArenaPage() {
   // Mutable refs for timers, sync closures, and recorders
   const endsAtMsRef = useRef<number | null>(null);
   const clockOffsetMsRef = useRef<number>(0);
-  const currentStageRef = useRef<1 | 2 | 3>(1);
+  const currentStageRef = useRef<0 | 1 | 2 | 3>(1);
   const participantIdRef = useRef<number>(0);
   const questionsRef = useRef<ClientQuestionPayload[]>([]);
+  const stage0Ref = useRef(stage0Answers);
   const stage1Ref = useRef(stage1Answers);
   const stage2Ref = useRef(stage2Sql);
   const stage3CodeRef = useRef(stage3Code);
@@ -174,6 +190,7 @@ export default function ArenaPage() {
   const syncPromiseRef = useRef<Promise<void> | null>(null);
   const syncQueuedRef = useRef<{ forceAllDrafts: boolean } | null>(null);
   const stageSubmitPromiseRef = useRef<Promise<void> | null>(null);
+  const stage0ExpiryTriggeredRef = useRef<boolean>(false);
   const finalSubmitTriggeredRef = useRef<boolean>(false);
   const frozenRef = useRef<boolean>(false);
 
@@ -186,6 +203,7 @@ export default function ArenaPage() {
   }, []);
 
   useEffect(() => {
+    stage0Ref.current = stage0Answers;
     stage1Ref.current = stage1Answers;
     stage2Ref.current = stage2Sql;
     stage3CodeRef.current = stage3Code;
@@ -195,6 +213,7 @@ export default function ArenaPage() {
     participantIdRef.current = participantId;
     questionsRef.current = questions;
   }, [
+    stage0Answers,
     stage1Answers,
     stage2Sql,
     stage3Code,
@@ -206,7 +225,7 @@ export default function ArenaPage() {
   ]);
 
   const buildAnswersForStage = useCallback(
-    (stage: 1 | 2 | 3, onlyDirty: boolean): CandidateAnswerInput[] => {
+    (stage: 0 | 1 | 2 | 3, onlyDirty: boolean): CandidateAnswerInput[] => {
       const qs = questionsRef.current;
       const items: CandidateAnswerInput[] = [];
 
@@ -214,7 +233,15 @@ export default function ArenaPage() {
         if (onlyDirty && !dirtyQuestionsRef.current.has(q.id)) {
           continue;
         }
-        if (stage === 1 && q.stage === 1) {
+        if (stage === 0 && q.stage === 0) {
+          const selected = stage0Ref.current[q.id];
+          if (selected) {
+            items.push({
+              questionId: q.id,
+              answerPayload: { selectedOption: selected },
+            });
+          }
+        } else if (stage === 1 && q.stage === 1) {
           const selected = stage1Ref.current[q.id];
           if (selected) {
             items.push({
@@ -253,6 +280,18 @@ export default function ArenaPage() {
     (payload: ArenaStagePayload, pid: number) => {
       currentStageRef.current = payload.stage;
       setCurrentStage(payload.stage);
+      if (payload.hasKnowledgeStage !== undefined) {
+        setHasKnowledgeStage(payload.hasKnowledgeStage);
+      }
+      if (payload.timerScope) {
+        setTimerScope(payload.timerScope);
+      } else {
+        setTimerScope(payload.stage === 0 ? "knowledge" : "technical");
+      }
+      if (payload.stage > 0) {
+        stage0ExpiryTriggeredRef.current = false;
+        setStage0AutoAdvancing(false);
+      }
       setQuestions(payload.questions);
       questionsRef.current = payload.questions;
       dirtyQuestionsRef.current.clear();
@@ -267,7 +306,17 @@ export default function ArenaPage() {
         payload.drafts.map((d) => [d.questionId, d] as const)
       );
 
-      if (payload.stage === 1) {
+      if (payload.stage === 0) {
+        const nextS0: Record<number, ChoiceId | undefined> = {};
+        for (const q of payload.questions) {
+          const draft = draftMap.get(q.id);
+          const opt = draft?.answerPayload?.selectedOption;
+          if (isChoiceId(opt)) {
+            nextS0[q.id] = opt;
+          }
+        }
+        setStage0Answers(nextS0);
+      } else if (payload.stage === 1) {
         const nextS1: Record<number, ChoiceId | undefined> = {};
         for (const q of payload.questions) {
           const draft = draftMap.get(q.id);
@@ -636,6 +685,10 @@ export default function ArenaPage() {
 
         setBatchTitle(statusData.title || "The Trial");
         setBatchSubtitle(statusData.subtitle || "");
+        setHasKnowledgeStage(Boolean(statusData.hasKnowledgeStage));
+        if (statusData.timerScope) {
+          setTimerScope(statusData.timerScope);
+        }
         setParticipantId(statusData.participant.id);
         setParticipantName(statusData.participant.name);
 
@@ -661,11 +714,13 @@ export default function ArenaPage() {
         if (statusData.batchStatus === "ended") {
           participantIdRef.current = statusData.participant.id;
           currentStageRef.current =
-            statusData.participant.currentStage === 2
-              ? 2
-              : statusData.participant.currentStage === 3
-                ? 3
-                : 1;
+            statusData.participant.currentStage === 0
+              ? 0
+              : statusData.participant.currentStage === 2
+                ? 2
+                : statusData.participant.currentStage === 3
+                  ? 3
+                  : 1;
           setLoading(false);
           const outcome = await finalizeExamination(true);
           if (!outcome.ok && !cancelled && !frozenRef.current) {
@@ -800,7 +855,22 @@ export default function ArenaPage() {
           if (status.endsAt) {
             endsAtMsRef.current = Date.parse(status.endsAt);
           }
+          if (status.timerScope) {
+            setTimerScope(status.timerScope);
+          }
           clockOffsetMsRef.current = Date.parse(status.serverNow) - Date.now();
+
+          if (
+            status.participant.currentStage > currentStageRef.current &&
+            status.batchStatus === "running" &&
+            !stageSubmitPromiseRef.current
+          ) {
+            const stageRes = await fetch("/api/arena/stage", { cache: "no-store" });
+            if (stageRes.ok) {
+              const stagePayload = (await stageRes.json()) as ArenaStagePayload;
+              hydrateStagePayload(stagePayload, participantIdRef.current);
+            }
+          }
 
           if (status.batchStatus === "ended" && !finalSubmitTriggeredRef.current) {
             void finalizeExamination(true);
@@ -824,36 +894,9 @@ export default function ArenaPage() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [finalizeExamination, frozenReason, loadError, loading, lockFrozenScreen, router, syncNow]);
+  }, [finalizeExamination, frozenReason, hydrateStagePayload, loadError, loading, lockFrozenScreen, router, syncNow]);
 
-  // Authoritative 250ms countdown clock + 0-2500ms jittered auto-submit at 00:00
-  useEffect(() => {
-    if (loading || frozenReason || loadError) return;
-
-    let autoSubmitTimer: ReturnType<typeof setTimeout> | null = null;
-    const interval = setInterval(() => {
-      if (endsAtMsRef.current === null || frozenRef.current) return;
-
-      const serverNowApprox = Date.now() + clockOffsetMsRef.current;
-      const rem = Math.max(0, endsAtMsRef.current - serverNowApprox);
-      setRemainingMs(rem);
-
-      if (rem === 0 && !finalSubmitTriggeredRef.current && autoSubmitTimer === null) {
-        setAutoSubmitting(true);
-        const jitterMs = Math.floor(Math.random() * 2501);
-        autoSubmitTimer = setTimeout(() => {
-          void finalizeExamination(true);
-        }, jitterMs);
-      }
-    }, 250);
-
-    return () => {
-      clearInterval(interval);
-      if (autoSubmitTimer !== null) clearTimeout(autoSubmitTimer);
-    };
-  }, [finalizeExamination, frozenReason, loadError, loading]);
-
-  const handleStageSubmit = async (stage: 1 | 2) => {
+  const handleStageSubmit = useCallback(async (stage: 0 | 1 | 2) => {
     if (isSubmitting || frozenRef.current || stageSubmitPromiseRef.current) return;
     const run = (async () => {
       setIsSubmitting(true);
@@ -883,6 +926,19 @@ export default function ArenaPage() {
         }
 
         if (!res.ok || !data.ok) {
+          const fallbackStageRes = await fetch("/api/arena/stage", { cache: "no-store" });
+          if (fallbackStageRes.ok) {
+            const fallbackPayload = (await fallbackStageRes.json()) as ArenaStagePayload;
+            if (fallbackPayload.stage > stage) {
+              hydrateStagePayload(fallbackPayload, participantIdRef.current);
+              return;
+            }
+          }
+
+          if (stage === 0) {
+            stage0ExpiryTriggeredRef.current = false;
+            setStage0AutoAdvancing(false);
+          }
           setNotice({
             eventType: "window_blur",
             severity: "medium",
@@ -902,6 +958,9 @@ export default function ArenaPage() {
         if (nextStageRes.ok) {
           const nextPayload = (await nextStageRes.json()) as ArenaStagePayload;
           hydrateStagePayload(nextPayload, participantIdRef.current);
+        } else if (stage === 0) {
+          stage0ExpiryTriggeredRef.current = false;
+          setStage0AutoAdvancing(false);
         }
       } finally {
         setIsSubmitting(false);
@@ -916,7 +975,54 @@ export default function ArenaPage() {
         stageSubmitPromiseRef.current = null;
       }
     }
-  };
+  }, [buildAnswersForStage, hydrateStagePayload, isSubmitting, lockFrozenScreen, router, syncNow]);
+
+  // Authoritative 250ms countdown clock + Stage 0 auto-advance / final auto-submit at 00:00
+  useEffect(() => {
+    if (loading || frozenReason || loadError) return;
+
+    let autoAdvanceTimer: ReturnType<typeof setTimeout> | null = null;
+    let autoSubmitTimer: ReturnType<typeof setTimeout> | null = null;
+    const interval = setInterval(() => {
+      if (endsAtMsRef.current === null || frozenRef.current) return;
+
+      const serverNowApprox = Date.now() + clockOffsetMsRef.current;
+      const rem = Math.max(0, endsAtMsRef.current - serverNowApprox);
+      setRemainingMs(rem);
+
+      if (rem === 0) {
+        if (
+          currentStageRef.current === 0 &&
+          !stage0ExpiryTriggeredRef.current &&
+          autoAdvanceTimer === null
+        ) {
+          stage0ExpiryTriggeredRef.current = true;
+          setStage0AutoAdvancing(true);
+          const jitterMs = Math.floor(Math.random() * 1200);
+          autoAdvanceTimer = setTimeout(() => {
+            autoAdvanceTimer = null;
+            void handleStageSubmit(0);
+          }, jitterMs);
+        } else if (
+          currentStageRef.current >= 1 &&
+          !finalSubmitTriggeredRef.current &&
+          autoSubmitTimer === null
+        ) {
+          setAutoSubmitting(true);
+          const jitterMs = Math.floor(Math.random() * 2501);
+          autoSubmitTimer = setTimeout(() => {
+            void finalizeExamination(true);
+          }, jitterMs);
+        }
+      }
+    }, 250);
+
+    return () => {
+      clearInterval(interval);
+      if (autoAdvanceTimer !== null) clearTimeout(autoAdvanceTimer);
+      if (autoSubmitTimer !== null) clearTimeout(autoSubmitTimer);
+    };
+  }, [finalizeExamination, frozenReason, handleStageSubmit, loadError, loading]);
 
   if (loading) {
     return (
@@ -988,6 +1094,19 @@ export default function ArenaPage() {
         ? "border-[var(--status-warn)]/60 bg-[var(--status-warn)]/15 text-[var(--status-warn)]"
         : "border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-primary)]";
 
+  const stepperItems = hasKnowledgeStage
+    ? ([
+        { num: 0, label: t("1. Wawasan Kerja & RS", "1. Workplace & RS") },
+        { num: 1, label: t("2. Kanvas & Logika", "2. Canvas & Logic") },
+        { num: 2, label: t("3. Query SQL Klinik", "3. Clinic SQL") },
+        { num: 3, label: t("4. Debug AI & Defense", "4. AI Debug & Defense") },
+      ] as const)
+    : ([
+        { num: 1, label: t("1. Kanvas & Logika", "1. Canvas & Logic") },
+        { num: 2, label: t("2. Query SQL Klinik", "2. Clinic SQL") },
+        { num: 3, label: t("3. Debug JS & Defense", "3. JS Debug & Defense") },
+      ] as const);
+
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
       {/* Sticky top bar */}
@@ -1013,13 +1132,7 @@ export default function ArenaPage() {
             aria-label={t("Tahapan Ujian", "Examination Stages")}
             className="hidden md:flex items-center gap-2 font-mono text-xs"
           >
-            {(
-              [
-                { num: 1, label: t("1. Kanvas & Logika", "1. Canvas & Logic") },
-                { num: 2, label: t("2. Query SQL Klinik", "2. Clinic SQL") },
-                { num: 3, label: t("3. Debug JS & Defense", "3. JS Debug & Defense") },
-              ] as const
-            ).map((s) => {
+            {stepperItems.map((s) => {
               const isCurrent = currentStage === s.num;
               const isCompleted = currentStage > s.num;
               return (
@@ -1087,6 +1200,13 @@ export default function ArenaPage() {
               className={`inline-flex items-center gap-1.5 rounded border px-3 py-1 font-mono text-sm font-semibold tabular-nums ${timerColor}`}
             >
               <Clock className="h-3.5 w-3.5" />
+              {hasKnowledgeStage && (
+                <span className="rounded bg-black/25 px-1.5 py-0.5 text-[10px] uppercase tracking-wider opacity-85">
+                  {timerScope === "knowledge"
+                    ? t("WAWASAN", "KNOWLEDGE")
+                    : t("TEKNIS", "TECH")}
+                </span>
+              )}
               <span>
                 {remainingMs === null ? "--:--" : formatClock(remainingMs)}
               </span>
@@ -1116,10 +1236,30 @@ export default function ArenaPage() {
 
       {/* Stage Workspace */}
       <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+        {currentStage === 0 && (
+          <Stage0KnowledgeView
+            questions={questions as ClientStage0QuestionPayload[]}
+            answers={stage0Answers}
+            watermarkText={`THE TRIAL · #${participantId} · ${participantName}`}
+            onSelectAnswer={(questionId, choice) => {
+              markQuestionDirty(questionId);
+              setStage0Answers((prev) => ({ ...prev, [questionId]: choice }));
+            }}
+            onCanaryTriggered={() => {
+              antiCheatRef.current?.reportCanaryTriggered({
+                stage: currentStageRef.current,
+              });
+            }}
+            onSubmitStage={() => handleStageSubmit(0)}
+            isSubmitting={isSubmitting}
+          />
+        )}
+
         {currentStage === 1 && (
           <Stage1View
             questions={questions as ClientStage1QuestionPayload[]}
             answers={stage1Answers}
+            displayStageNumber={hasKnowledgeStage ? 2 : 1}
             onSelectAnswer={(questionId, choice) => {
               markQuestionDirty(questionId);
               setStage1Answers((prev) => ({ ...prev, [questionId]: choice }));
@@ -1138,6 +1278,7 @@ export default function ArenaPage() {
           <Stage2SqlView
             questions={questions as ClientStage2QuestionPayload[]}
             sqlByQuestion={stage2Sql}
+            displayStageNumber={hasKnowledgeStage ? 3 : 2}
             onChangeSql={(questionId, prevSql, nextSql, options) => {
               markQuestionDirty(questionId);
               setStage2Sql((prev) => ({ ...prev, [questionId]: nextSql }));
@@ -1166,6 +1307,7 @@ export default function ArenaPage() {
             codeLockedByQuestion={stage3CodeLocked}
             defenseByQuestion={stage3Defense}
             defenseLockedByQuestion={stage3DefenseLocked}
+            displayStageNumber={hasKnowledgeStage ? 4 : 3}
             onChangeCode={(questionId, prevCode, nextCode, options) => {
               markQuestionDirty(questionId);
               setStage3Code((prev) => ({ ...prev, [questionId]: nextCode }));
@@ -1207,6 +1349,27 @@ export default function ArenaPage() {
           />
         )}
       </div>
+
+      {/* Stage 0 -> Technical Transition Overlay */}
+      {stage0AutoAdvancing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
+          <div className="w-full max-w-sm rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center space-y-3">
+            <Loader2 className="mx-auto h-6 w-6 animate-spin text-[var(--accent-focus)]" />
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              {t(
+                "Waktu Babak 1 Habis — Lanjut ke Babak Teknis",
+                "Stage 1 Time Expired — Advancing to Technical Stages"
+              )}
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              {t(
+                "Mengunci jawaban Babak 1 Wawasan Anda dan memulai timer Babak Teknis...",
+                "Locking your Stage 1 answers and starting the Technical Stages timer..."
+              )}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* 00:00 Auto-Submit Lockout Overlay */}
       {autoSubmitting && (

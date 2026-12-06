@@ -51,6 +51,7 @@ export async function GET(request: Request, context: RouteContext) {
         affiliation: participants.affiliation,
         status: participants.status,
         technicalScore: participants.technicalScore,
+        knowledgeScore: participants.knowledgeScore,
         stage1Score: participants.stage1Score,
         stage2Score: participants.stage2Score,
         stage3Score: participants.stage3Score,
@@ -82,41 +83,80 @@ export async function GET(request: Request, context: RouteContext) {
       };
     });
 
-    const leaderboard = rankParticipants(rankable);
+    const hasKnowledgeStage = (batch.knowledgeDurationSeconds ?? 0) > 0;
+    const leaderboard = rankParticipants(rankable, { hasKnowledgeStage });
 
     const format = new URL(request.url).searchParams.get("format");
     if (format === "csv") {
       const csv = serializeSafeCsv(
-        [
-          "Rank",
-          "Name",
-          "Email",
-          "Affiliation",
-          "Status",
-          "IntegrityTier",
-          "TechnicalScore",
-          "Stage1Score",
-          "Stage2Score",
-          "Stage3Score",
-          "TrustScore",
-          "CompletionSeconds",
-          "DisqualifiedReason",
-        ],
-        leaderboard.map((row) => [
-          row.rank,
-          row.name,
-          row.email,
-          row.affiliation,
-          row.status,
-          row.integrityTier,
-          row.technicalScore,
-          row.stage1Score,
-          row.stage2Score,
-          row.stage3Score,
-          row.trustScore,
-          row.completionSeconds ?? "",
-          row.disqualifiedReason ?? "",
-        ])
+        hasKnowledgeStage
+          ? [
+              "Rank",
+              "Name",
+              "Email",
+              "Affiliation",
+              "Status",
+              "IntegrityTier",
+              "FinalScore",
+              "KnowledgeScore",
+              "TechnicalScore",
+              "Stage1Score",
+              "Stage2Score",
+              "Stage3Score",
+              "TrustScore",
+              "CompletionSeconds",
+              "DisqualifiedReason",
+            ]
+          : [
+              "Rank",
+              "Name",
+              "Email",
+              "Affiliation",
+              "Status",
+              "IntegrityTier",
+              "TechnicalScore",
+              "Stage1Score",
+              "Stage2Score",
+              "Stage3Score",
+              "TrustScore",
+              "CompletionSeconds",
+              "DisqualifiedReason",
+            ],
+        leaderboard.map((row) =>
+          hasKnowledgeStage
+            ? [
+                row.rank,
+                row.name,
+                row.email,
+                row.affiliation,
+                row.status,
+                row.integrityTier,
+                row.finalScore,
+                row.knowledgeScore,
+                row.technicalScore,
+                row.stage1Score,
+                row.stage2Score,
+                row.stage3Score,
+                row.trustScore,
+                row.completionSeconds ?? "",
+                row.disqualifiedReason ?? "",
+              ]
+            : [
+                row.rank,
+                row.name,
+                row.email,
+                row.affiliation,
+                row.status,
+                row.integrityTier,
+                row.technicalScore,
+                row.stage1Score,
+                row.stage2Score,
+                row.stage3Score,
+                row.trustScore,
+                row.completionSeconds ?? "",
+                row.disqualifiedReason ?? "",
+              ]
+        )
       );
 
       return textNoStore(csv, "text/csv; charset=utf-8", {

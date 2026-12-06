@@ -17,20 +17,23 @@ import {
   ALL_CHOICE_IDS,
   type ChoiceId,
   type QuestionConfig,
+  type Stage0QuestionConfig,
   type Stage1QuestionConfig,
 } from "@/lib/seed/default-questions";
+import { KNOWLEDGE_PILLAR_LABELS } from "@/lib/seed/knowledge-questions";
 
 interface BatchInfo {
   id: number;
   title: string;
   subtitle: string;
   status: BatchStatus;
+  knowledgeDurationSeconds?: number;
 }
 
 interface QuestionItem {
   id: number;
   batchId: number;
-  stage: 1 | 2 | 3;
+  stage: 0 | 1 | 2 | 3;
   orderIndex: number;
   type: string;
   title: string;
@@ -43,33 +46,44 @@ interface QuestionItem {
 
 const FOUR_CHOICE_IDS: readonly ChoiceId[] = ["A", "B", "C", "D"];
 
-const STAGE_LABELS: Record<
-  1 | 2 | 3,
-  { titleId: string; titleEn: string; badgeClass: string }
-> = {
-  1: {
-    titleId: "Tahap 1 · Kanvas & Logika",
-    titleEn: "Stage 1 · Canvas & Logic",
-    badgeClass:
-      "border-[var(--accent-focus)]/40 bg-[var(--accent-focus)]/10 text-[var(--accent-focus)]",
-  },
-  2: {
-    titleId: "Tahap 2 · Query SQL Klinik Live",
-    titleEn: "Stage 2 · Live Clinic SQL",
-    badgeClass:
-      "border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 text-[var(--status-clean)]",
-  },
-  3: {
-    titleId: "Tahap 3 · Debug JS & Defense",
-    titleEn: "Stage 3 · JS Debug & Defense",
+function getStageMeta(stage: 0 | 1 | 2 | 3, hasKnowledgeStage: boolean) {
+  if (stage === 0) {
+    return {
+      titleId: "Babak 1 · Wawasan Kerja & IT RS",
+      titleEn: "Stage 1 · Workplace & Hospital IT",
+      badgeClass:
+        "border-[#A855F7]/40 bg-[#A855F7]/10 text-[#E9D5FF]",
+    };
+  }
+  const displayNum = hasKnowledgeStage ? stage + 1 : stage;
+  if (stage === 1) {
+    return {
+      titleId: `${hasKnowledgeStage ? "Babak" : "Tahap"} ${displayNum} · Kanvas & Logika`,
+      titleEn: `Stage ${displayNum} · Canvas & Logic`,
+      badgeClass:
+        "border-[var(--accent-focus)]/40 bg-[var(--accent-focus)]/10 text-[var(--accent-focus)]",
+    };
+  }
+  if (stage === 2) {
+    return {
+      titleId: `${hasKnowledgeStage ? "Babak" : "Tahap"} ${displayNum} · Query SQL Klinik Live`,
+      titleEn: `Stage ${displayNum} · Live Clinic SQL`,
+      badgeClass:
+        "border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 text-[var(--status-clean)]",
+    };
+  }
+  return {
+    titleId: `${hasKnowledgeStage ? "Babak" : "Tahap"} ${displayNum} · Debug JS & Defense`,
+    titleEn: `Stage ${displayNum} · JS Debug & Defense`,
     badgeClass:
       "border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 text-[var(--status-warn)]",
-  },
-};
+  };
+}
 
 interface QuestionEditorCardProps {
   question: QuestionItem;
   batchId: string;
+  hasKnowledgeStage: boolean;
   onUnauthorized: () => void;
   onSaved: (updated: QuestionItem) => void;
 }
@@ -77,6 +91,7 @@ interface QuestionEditorCardProps {
 function QuestionEditorCard({
   question,
   batchId,
+  hasKnowledgeStage,
   onUnauthorized,
   onSaved,
 }: QuestionEditorCardProps) {
@@ -89,29 +104,37 @@ function QuestionEditorCard({
     toVariantParamDrafts(question.configJson.variantPool)
   );
 
-  // Stage 1 editable fields
-  const s1Config =
+  // Stage 0 / Stage 1 MC editable fields
+  const s0Config: Stage0QuestionConfig | null =
+    question.stage === 0 && question.configJson.stage === 0
+      ? question.configJson
+      : null;
+  const s1Config: Stage1QuestionConfig | null =
     question.stage === 1 && question.configJson.stage === 1
       ? question.configJson
       : null;
+  const mcConfig = s0Config ?? s1Config;
+  const isMcStage = question.stage === 0 || question.stage === 1;
+
   const [language, setLanguage] = useState<"javascript" | "php" | "html-css">(
     s1Config?.language ?? "javascript"
   );
+  const [pillar, setPillar] = useState<string>(s0Config?.pillar ?? "environment");
   const [codeTemplate, setCodeTemplate] = useState(question.codeTemplate);
   const [options, setOptions] = useState(
     () =>
-      s1Config?.options.map((o) => ({ ...o })) ??
+      mcConfig?.options.map((o) => ({ ...o })) ??
       ALL_CHOICE_IDS.map((id) => ({ id, labelTemplate: "" }))
   );
   const [answerOptions, setAnswerOptions] = useState<ChoiceId[]>(
-    () => s1Config?.variantPool.map((v) => v.answerOption) ?? []
+    () => mcConfig?.variantPool.map((v) => v.answerOption) ?? []
   );
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const stageMeta = STAGE_LABELS[question.stage];
+  const stageMeta = getStageMeta(question.stage, hasKnowledgeStage);
 
   function updateVariantParam(
     variantIndex: number,
@@ -163,7 +186,18 @@ function QuestionEditorCard({
       isActive,
     };
 
-    if (question.stage === 1 && s1Config) {
+    if (question.stage === 0 && s0Config) {
+      payload.language = "general";
+      payload.pillar = pillar;
+      payload.options = options.map((o) => ({
+        id: o.id,
+        labelTemplate: o.labelTemplate.trim(),
+      }));
+      payload.variantPool = parsedVariantParams.map((params, idx) => ({
+        params,
+        answerOption: answerOptions[idx] ?? "A",
+      }));
+    } else if (question.stage === 1 && s1Config) {
       payload.language = language;
       payload.codeTemplate = codeTemplate;
       payload.options = options.map((o) => ({
@@ -216,7 +250,7 @@ function QuestionEditorCard({
           <span className="font-mono text-xs text-[var(--text-muted)]">
             Q{question.orderIndex} · ID #{question.id}
           </span>
-          {question.stage !== 1 && (
+          {!isMcStage && (
             <span className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
               <Lock className="h-3 w-3" />
               {t("Harness Penilai Terkunci", "Grader Harness Locked")}
@@ -265,10 +299,29 @@ function QuestionEditorCard({
           />
         </div>
 
+        {question.stage === 0 && (
+          <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+              {t("Pilar Topik (Babak Wawasan)", "Knowledge Pillar (Stage 1)")}
+            </label>
+            <select
+              value={pillar}
+              onChange={(e) => setPillar(e.target.value)}
+              className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+            >
+              {Object.entries(KNOWLEDGE_PILLAR_LABELS).map(([key, labels]) => (
+                <option key={key} value={key}>
+                  {t(labels.id, labels.en)} ({key})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {question.stage === 1 && (
           <div className="space-y-1.5">
             <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-              {t("Bahasa Kanvas (Tahap 1)", "Canvas Language (Stage 1)")}
+              {t("Bahasa Kanvas", "Canvas Language")}
             </label>
             <select
               value={language}
@@ -299,19 +352,21 @@ function QuestionEditorCard({
         />
       </div>
 
-      {question.stage === 1 ? (
+      {isMcStage ? (
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-              {t("Template Kanvas Kode", "Code Canvas Template")}
-            </label>
-            <textarea
-              rows={6}
-              value={codeTemplate}
-              onChange={(e) => setCodeTemplate(e.target.value)}
-              className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
-            />
-          </div>
+          {question.stage === 1 && (
+            <div className="space-y-1.5">
+              <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                {t("Template Kanvas Kode", "Code Canvas Template")}
+              </label>
+              <textarea
+                rows={6}
+                value={codeTemplate}
+                onChange={(e) => setCodeTemplate(e.target.value)}
+                className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+              />
+            </div>
+          )}
 
           <div className="grid gap-2.5 sm:grid-cols-2">
             {options.map((opt, idx) => (
@@ -410,7 +465,7 @@ function QuestionEditorCard({
                     );
                   })}
 
-                  {question.stage === 1 && (
+                  {isMcStage && (
                     <label className="ml-auto flex items-center gap-1.5 text-xs">
                       <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                         {t("Jawaban:", "Answer:")}
@@ -481,10 +536,12 @@ export default function AdminBatchQuestionsPage() {
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [stageFilter, setStageFilter] = useState<0 | 1 | 2 | 3>(0);
+  const [stageFilter, setStageFilter] = useState<"all" | 0 | 1 | 2 | 3>("all");
 
-  // Add Stage 1 Question modal/form state
+  // Add MC Question modal/form state
   const [showNewStage1, setShowNewStage1] = useState(false);
+  const [newTargetStage, setNewTargetStage] = useState<0 | 1>(1);
+  const [newPillar, setNewPillar] = useState<string>("environment");
   const [newTitle, setNewTitle] = useState("");
   const [newLanguage, setNewLanguage] = useState<"javascript" | "php" | "html-css">(
     "javascript"
@@ -593,11 +650,12 @@ export default function AdminBatchQuestionsPage() {
       {
         method: "POST",
         body: JSON.stringify({
-          stage: 1,
+          stage: newTargetStage,
           title: newTitle.trim(),
           promptTemplate: newPrompt.trim(),
-          codeTemplate: newCode,
-          language: newLanguage,
+          codeTemplate: newTargetStage === 0 ? "" : newCode,
+          language: newTargetStage === 0 ? "general" : newLanguage,
+          ...(newTargetStage === 0 ? { pillar: newPillar } : {}),
           points: pts,
           isActive: true,
           options: activeOptions.map((o) => ({
@@ -635,8 +693,15 @@ export default function AdminBatchQuestionsPage() {
     setNewOptions(ALL_CHOICE_IDS.map((id) => ({ id, labelTemplate: "" })));
   }
 
+  const hasKnowledgeStage = useMemo(
+    () =>
+      (batch?.knowledgeDurationSeconds ?? 0) > 0 ||
+      questions.some((q) => q.stage === 0),
+    [batch?.knowledgeDurationSeconds, questions]
+  );
+
   const visibleQuestions = useMemo(() => {
-    if (stageFilter === 0) return questions;
+    if (stageFilter === "all") return questions;
     return questions.filter((q) => q.stage === stageFilter);
   }, [questions, stageFilter]);
 
@@ -696,16 +761,37 @@ export default function AdminBatchQuestionsPage() {
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 {t(
-                  "Soal Kanvas & Logika Tahap 1 Baru",
-                  "New Stage 1 Canvas & Logic Question"
+                  "Tambah Soal Pilihan Ganda (Wawasan / Kanvas Kode)",
+                  "New Multiple-Choice Question (Knowledge / Code Canvas)"
                 )}
               </h3>
               <span className="font-mono text-[11px] text-[var(--accent-focus)]">
-                MC_BUG_SPOT
+                {newTargetStage === 0 ? "KNOWLEDGE_MC" : "MC_BUG_SPOT"}
               </span>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-4">
+              <div className="space-y-1">
+                <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                  {t("Babak Target", "Target Stage")}
+                </label>
+                <select
+                  value={newTargetStage}
+                  onChange={(e) => setNewTargetStage(Number(e.target.value) as 0 | 1)}
+                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                >
+                  {hasKnowledgeStage && (
+                    <option value={0}>
+                      {t("Babak 1 · Wawasan Kerja & RS", "Stage 1 · Knowledge")}
+                    </option>
+                  )}
+                  <option value={1}>
+                    {hasKnowledgeStage
+                      ? t("Babak 2 · Kanvas Kode", "Stage 2 · Code Canvas")
+                      : t("Tahap 1 · Kanvas Kode", "Stage 1 · Code Canvas")}
+                  </option>
+                </select>
+              </div>
               <div className="space-y-1 sm:col-span-1">
                 <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
                   {t("Judul *", "Title *")}
@@ -722,24 +808,43 @@ export default function AdminBatchQuestionsPage() {
                   className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                  {t("Bahasa", "Language")}
-                </label>
-                <select
-                  value={newLanguage}
-                  onChange={(e) =>
-                    setNewLanguage(
-                      e.target.value as "javascript" | "php" | "html-css"
-                    )
-                  }
-                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
-                >
-                  <option value="javascript">javascript</option>
-                  <option value="php">php</option>
-                  <option value="html-css">html-css</option>
-                </select>
-              </div>
+              {newTargetStage === 0 ? (
+                <div className="space-y-1">
+                  <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                    {t("Pilar Topik", "Pillar")}
+                  </label>
+                  <select
+                    value={newPillar}
+                    onChange={(e) => setNewPillar(e.target.value)}
+                    className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                  >
+                    {Object.entries(KNOWLEDGE_PILLAR_LABELS).map(([key, labels]) => (
+                      <option key={key} value={key}>
+                        {t(labels.id, labels.en)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                    {t("Bahasa", "Language")}
+                  </label>
+                  <select
+                    value={newLanguage}
+                    onChange={(e) =>
+                      setNewLanguage(
+                        e.target.value as "javascript" | "php" | "html-css"
+                      )
+                    }
+                    className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                  >
+                    <option value="javascript">javascript</option>
+                    <option value="php">php</option>
+                    <option value="html-css">html-css</option>
+                  </select>
+                </div>
+              )}
               <div className="space-y-1">
                 <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
                   {t("Poin", "Points")}
@@ -773,19 +878,21 @@ export default function AdminBatchQuestionsPage() {
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
-                {t("Cuplikan Kanvas Kode *", "Code Canvas Snippet *")}
-              </label>
-              <textarea
-                rows={4}
-                required
-                value={newCode}
-                onChange={(e) => setNewCode(e.target.value)}
-                placeholder={"function check(n) {\n  return n > {{threshold}} ? 'PASS' : 'FAIL';\n}"}
-                className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
-              />
-            </div>
+            {newTargetStage === 1 && (
+              <div className="space-y-1">
+                <label className="block font-mono text-[11px] uppercase text-[var(--text-secondary)]">
+                  {t("Cuplikan Kanvas Kode *", "Code Canvas Snippet *")}
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={newCode}
+                  onChange={(e) => setNewCode(e.target.value)}
+                  placeholder={"function check(n) {\n  return n > {{threshold}} ? 'PASS' : 'FAIL';\n}"}
+                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-focus)] focus:outline-none"
+                />
+              </div>
+            )}
 
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -974,16 +1081,23 @@ export default function AdminBatchQuestionsPage() {
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              [0, t(`Semua Soal (${questions.length})`, `All Questions (${questions.length})`)],
-              [1, t("Tahap 1 · Kanvas & Logika", "Stage 1 · Canvas & Logic")],
-              [2, t("Tahap 2 · SQL Live", "Stage 2 · Live SQL")],
-              [3, t("Tahap 3 · Debug JS & Defense", "Stage 3 · JS Debug & Defense")],
-            ] as const
+          {(hasKnowledgeStage
+            ? ([
+                ["all", t(`Semua Soal (${questions.length})`, `All Questions (${questions.length})`)],
+                [0, t("Babak 1 · Wawasan Kerja & IT RS", "Stage 1 · Workplace & Hospital IT")],
+                [1, t("Babak 2 · Kanvas & Logika", "Stage 2 · Canvas & Logic")],
+                [2, t("Babak 3 · SQL Live", "Stage 3 · Live SQL")],
+                [3, t("Babak 4 · Debug AI & Defense", "Stage 4 · AI Debug & Defense")],
+              ] as const)
+            : ([
+                ["all", t(`Semua Soal (${questions.length})`, `All Questions (${questions.length})`)],
+                [1, t("Tahap 1 · Kanvas & Logika", "Stage 1 · Canvas & Logic")],
+                [2, t("Tahap 2 · SQL Live", "Stage 2 · Live SQL")],
+                [3, t("Tahap 3 · Debug JS & Defense", "Stage 3 · JS Debug & Defense")],
+              ] as const)
           ).map(([stageVal, label]) => (
             <button
-              key={stageVal}
+              key={String(stageVal)}
               type="button"
               onClick={() => setStageFilter(stageVal)}
               className={`rounded border px-3 py-1.5 text-xs font-medium ${
@@ -1008,6 +1122,7 @@ export default function AdminBatchQuestionsPage() {
                 key={question.id}
                 question={question}
                 batchId={batchId}
+                hasKnowledgeStage={hasKnowledgeStage}
                 onUnauthorized={() => router.replace("/admin/login")}
                 onSaved={handleQuestionSaved}
               />

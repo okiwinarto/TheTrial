@@ -5,7 +5,10 @@ import { jsonNoStore, parseJsonBody, safeServerError } from "@/lib/api/http";
 import { gradeAndPersistQuestions } from "@/lib/arena/grading-service";
 import {
   capSubmittedAt,
+  computeKnowledgeEndsAt,
+  computeTechnicalWindow,
   getNextStage,
+  hasKnowledgeStage,
   isWithinSubmitGraceWindow,
   requireActiveParticipant,
 } from "@/lib/arena/participant-guard";
@@ -14,8 +17,9 @@ import { submitStageSchema } from "@/lib/validation/arena-schemas";
 export const dynamic = "force-dynamic";
 
 /**
- * Grades Stage 1 or Stage 2 immediately on the server, locks the completed stage,
- * and advances `currentStage` monotonically (`1 -> 2 -> 3`) without revealing scores.
+ * Grades Stages 0, 1, or 2 immediately on the server, locks the completed stage,
+ * and advances `currentStage` monotonically (`0 -> 1 -> 2 -> 3`) without revealing scores.
+ * Completing Stage 0 starts the participant's dedicated Stage 1-3 technical window.
  */
 export async function POST(request: Request) {
   try {
@@ -68,9 +72,12 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
+    const techDeadline = participant.techEndsAt ?? batch.endsAt;
     if (
       batch.status !== "running" ||
-      (batch.endsAt && !isWithinSubmitGraceWindow(batch.endsAt, now))
+      (requestedStage === 0
+        ? batch.endsAt && !isWithinSubmitGraceWindow(batch.endsAt, now)
+        : techDeadline && !isWithinSubmitGraceWindow(techDeadline, now))
     ) {
       return jsonNoStore(
         { error: "Examination is not accepting stage submissions" },
@@ -78,9 +85,25 @@ export async function POST(request: Request) {
       );
     }
 
-    const effectiveSubmittedAt = batch.endsAt
-      ? capSubmittedAt(batch.endsAt, now)
-      : now;
+    const knowledgeEndsAt =
+      requestedStage === 0 && hasKnowledgeStage(batch)
+        ? computeKnowledgeEndsAt(batch)
+        : null;
+    const isWithinKnowledgeGrace =
+      requestedStage !== 0 ||
+      !knowledgeEndsAt ||
+      isWithinSubmitGraceWindow(knowledgeEndsAt, now);
+
+    const effectiveSubmittedAt =
+      requestedStage === 0
+        ? knowledgeEndsAt
+          ? capSubmittedAt(knowledgeEndsAt, now)
+          : batch.endsAt
+            ? capSubmittedAt(batch.endsAt, now)
+            : now
+        : techDeadline
+          ? capSubmittedAt(techDeadline, now)
+          : now;
 
     const stageQuestions = await db
       .select()
@@ -112,11 +135,13 @@ export async function POST(request: Request) {
       existingSubmissions: existingSubmissions.filter(
         (s) => s.stage === requestedStage
       ),
-      incomingAnswers: parsed.data.answers,
+      incomingAnswers: isWithinKnowledgeGrace ? parsed.data.answers : [],
       effectiveSubmittedAt,
       now,
     });
 
+    const knowledgeScore =
+      requestedStage === 0 ? breakdown.knowledgeScore : participant.knowledgeScore;
     const stage1Score =
       requestedStage === 1 ? breakdown.stage1Score : participant.stage1Score;
     const stage2Score =
@@ -125,13 +150,23 @@ export async function POST(request: Request) {
       (stage1Score + stage2Score + participant.stage3Score).toFixed(2)
     );
 
+    const techWindow =
+      requestedStage === 0 ? computeTechnicalWindow(now, batch) : null;
+
     const [updateResult] = await db
       .update(participants)
       .set({
         currentStage: nextStage,
+        knowledgeScore,
         stage1Score,
         stage2Score,
         technicalScore,
+        ...(techWindow
+          ? {
+              techStartedAt: techWindow.techStartedAt,
+              techEndsAt: techWindow.techEndsAt,
+            }
+          : {}),
         status: "in_progress",
         startedAt: participant.startedAt ?? now,
         lastSeenAt: now,
@@ -160,6 +195,7 @@ export async function POST(request: Request) {
       completedStage: requestedStage,
       currentStage: nextStage,
       submittedAt: effectiveSubmittedAt.toISOString(),
+      ...(techWindow ? { techEndsAt: techWindow.techEndsAt.toISOString() } : {}),
     });
   } catch {
     return safeServerError("Failed to submit stage");

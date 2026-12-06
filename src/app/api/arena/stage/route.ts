@@ -3,14 +3,20 @@ import { getDb } from "@/db/index";
 import { participants, questions, submissions } from "@/db/schema";
 import { jsonNoStore, safeServerError } from "@/lib/api/http";
 import {
+  autoAdvanceExpiredKnowledgeStage,
   canAccessStage,
   fetchBatchSnapshotCached,
+  hasKnowledgeStage,
   isWithinSubmitGraceWindow,
   requireActiveParticipant,
+  resolveParticipantActiveTimer,
   toDateOrNull,
   toIsoOrNull,
 } from "@/lib/arena/participant-guard";
-import { materializeQuestionForClient } from "@/lib/trial/variants";
+import {
+  materializeQuestionForClient,
+  orderStageQuestionsForCandidate,
+} from "@/lib/trial/variants";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +31,7 @@ export async function GET(request: Request) {
       return auth.response;
     }
 
-    const { participant } = auth;
+    let participant = auth.participant;
     if (participant.status === "frozen") {
       return jsonNoStore(
         { error: "Participant is frozen", frozen: true },
@@ -56,8 +62,46 @@ export async function GET(request: Request) {
     }
 
     const now = new Date();
-    const endsAt = toDateOrNull(batchSnapshot.endsAt);
-    if (endsAt && !isWithinSubmitGraceWindow(endsAt, now)) {
+    const db = getDb();
+    if (
+      participant.status === "lobby" ||
+      participant.status === "not_joined"
+    ) {
+      const startedAt = participant.startedAt ?? now;
+      await db
+        .update(participants)
+        .set({
+          status: "in_progress",
+          startedAt,
+          lastSeenAt: now,
+        })
+        .where(
+          and(
+            eq(participants.id, participant.id),
+            inArray(participants.status, ["lobby", "not_joined"])
+          )
+        );
+      participant = {
+        ...participant,
+        status: "in_progress",
+        startedAt,
+      };
+    }
+
+    participant = await autoAdvanceExpiredKnowledgeStage(
+      participant,
+      batchSnapshot,
+      now
+    );
+
+    const { timerScope, activeEndsAt } = resolveParticipantActiveTimer(
+      participant,
+      batchSnapshot
+    );
+    const batchEndsAt = toDateOrNull(batchSnapshot.endsAt);
+    const deadlineToCheck = activeEndsAt ?? batchEndsAt;
+
+    if (deadlineToCheck && !isWithinSubmitGraceWindow(deadlineToCheck, now)) {
       return jsonNoStore(
         { error: "Examination time has expired" },
         { status: 403 }
@@ -81,26 +125,6 @@ export async function GET(request: Request) {
       }
     }
 
-    const db = getDb();
-    if (
-      participant.status === "lobby" ||
-      participant.status === "not_joined"
-    ) {
-      await db
-        .update(participants)
-        .set({
-          status: "in_progress",
-          startedAt: participant.startedAt ?? now,
-          lastSeenAt: now,
-        })
-        .where(
-          and(
-            eq(participants.id, participant.id),
-            inArray(participants.status, ["lobby", "not_joined"])
-          )
-        );
-    }
-
     const stageQuestions = await db
       .select()
       .from(questions)
@@ -113,9 +137,16 @@ export async function GET(request: Request) {
       )
       .orderBy(asc(questions.orderIndex), asc(questions.id));
 
-    const clientQuestions = stageQuestions
-      .filter((q) => q.stage === participant.currentStage && q.isActive)
-      .map((q) => materializeQuestionForClient(q, participant.variantSeed));
+    const orderedQuestions = orderStageQuestionsForCandidate(
+      stageQuestions.filter(
+        (q) => q.stage === participant.currentStage && q.isActive
+      ),
+      participant.variantSeed
+    );
+
+    const clientQuestions = orderedQuestions.map((q) =>
+      materializeQuestionForClient(q, participant.variantSeed)
+    );
 
     const savedDrafts = await db
       .select({
@@ -134,7 +165,9 @@ export async function GET(request: Request) {
 
     return jsonNoStore({
       stage: participant.currentStage,
-      endsAt: toIsoOrNull(batchSnapshot.endsAt),
+      hasKnowledgeStage: hasKnowledgeStage(batchSnapshot),
+      timerScope,
+      endsAt: toIsoOrNull(activeEndsAt),
       serverNow: now.toISOString(),
       questions: clientQuestions,
       drafts: savedDrafts

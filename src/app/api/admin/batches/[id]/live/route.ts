@@ -51,6 +51,7 @@ export async function GET(_request: Request, context: RouteContext) {
         status: participants.status,
         currentStage: participants.currentStage,
         technicalScore: participants.technicalScore,
+        knowledgeScore: participants.knowledgeScore,
         trustScore: participants.trustScore,
         disqualifiedReason: participants.disqualifiedReason,
         startedAt: participants.startedAt,
@@ -106,6 +107,7 @@ export async function GET(_request: Request, context: RouteContext) {
       flaggedCount: 0,
       disqualifiedCount: 0,
       stageCounts: {
+        stage0: 0,
         stage1: 0,
         stage2: 0,
         stage3: 0,
@@ -120,7 +122,8 @@ export async function GET(_request: Request, context: RouteContext) {
       else if (row.status === "lobby") kpis.lobby += 1;
       else if (row.status === "in_progress") {
         kpis.inProgress += 1;
-        if (row.currentStage === 1) kpis.stageCounts.stage1 += 1;
+        if (row.currentStage === 0) kpis.stageCounts.stage0 += 1;
+        else if (row.currentStage === 1) kpis.stageCounts.stage1 += 1;
         else if (row.currentStage === 2) kpis.stageCounts.stage2 += 1;
         else if (row.currentStage === 3) kpis.stageCounts.stage3 += 1;
       } else if (row.status === "submitted") kpis.submitted += 1;

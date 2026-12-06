@@ -13,6 +13,7 @@ import { materializeQuestionForServer } from "@/lib/trial/variants";
 import type { CandidateAnswerInput } from "@/lib/validation/arena-schemas";
 
 export interface StageScoreBreakdown {
+  knowledgeScore: number;
   stage1Score: number;
   stage2Score: number;
   stage3Score: number;
@@ -39,7 +40,7 @@ async function gradeSingleQuestion(
 ): Promise<{ isCorrect: boolean; scoreAwarded: number }> {
   const spec = materializeQuestionForServer(question, variantSeed);
 
-  if (question.stage === 1) {
+  if (question.stage === 0 || question.stage === 1) {
     return gradeStage1Answer(
       spec,
       extractStringField(answerPayload, "selectedOption")
@@ -107,6 +108,7 @@ export async function gradeAndPersistQuestions(params: {
     incomingAnswers.map((ans) => [ans.questionId, ans])
   );
 
+  let knowledgeTotal = 0;
   let stage1Total = 0;
   let stage2Total = 0;
   let stage3Total = 0;
@@ -162,17 +164,20 @@ export async function gradeAndPersistQuestions(params: {
         });
     }
 
-    if (question.stage === 1) stage1Total += scoreAwarded;
+    if (question.stage === 0) knowledgeTotal += scoreAwarded;
+    else if (question.stage === 1) stage1Total += scoreAwarded;
     else if (question.stage === 2) stage2Total += scoreAwarded;
     else if (question.stage === 3) stage3Total += scoreAwarded;
   }
 
+  const knowledgeScore = roundScore(knowledgeTotal);
   const stage1Score = roundScore(stage1Total);
   const stage2Score = roundScore(stage2Total);
   const stage3Score = roundScore(stage3Total);
   const technicalScore = roundScore(stage1Score + stage2Score + stage3Score);
 
   return {
+    knowledgeScore,
     stage1Score,
     stage2Score,
     stage3Score,

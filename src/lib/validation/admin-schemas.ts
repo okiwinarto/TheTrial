@@ -4,6 +4,7 @@ import type { BatchStatus } from "@/lib/cache/batch-status";
 import type {
   ChoiceId,
   QuestionConfig,
+  Stage0QuestionConfig,
   Stage1QuestionConfig,
   Stage3QuestionConfig,
 } from "@/lib/seed/default-questions";
@@ -23,10 +24,11 @@ export const createBatchSchema = z.object({
     .regex(/^[a-z0-9-]+$/i, "Slug must contain only letters, numbers, and hyphens")
     .optional(),
   durationSeconds: z.number().int().min(60).max(7200).optional().default(1500),
+  knowledgeDurationSeconds: z.number().int().min(0).max(3600).optional(),
   questionBankPreset: z
-    .enum(["intern_fullstack_ai_v2", "legacy_clinic_v1"])
+    .enum(["intern_4stage_rs_v3", "intern_fullstack_ai_v2", "legacy_clinic_v1"])
     .optional()
-    .default("intern_fullstack_ai_v2"),
+    .default("intern_4stage_rs_v3"),
   cloneFromBatchId: z.number().int().positive().optional(),
 });
 
@@ -43,6 +45,7 @@ export const batchActionSchema = z.discriminatedUnion("action", [
     title: z.string().trim().min(1).max(200).optional(),
     subtitle: z.string().trim().max(300).optional(),
     durationSeconds: z.number().int().min(60).max(7200).optional(),
+    knowledgeDurationSeconds: z.number().int().min(0).max(3600).optional(),
   }),
 ]);
 
@@ -105,9 +108,10 @@ export const questionUpdateSchema = z
     points: z.number().finite().gt(0, "Points must be greater than 0").max(100).optional(),
     isActive: z.boolean().optional(),
     variantParams: z.array(paramsRecordSchema).min(1).max(20).optional(),
-    // Stage 1 only (enforced in route handler against question.stage === 1):
-    codeTemplate: z.string().min(1).max(12_000).optional(),
-    language: z.enum(["javascript", "php", "html-css"]).optional(),
+    // Stage 0 & Stage 1 MC fields:
+    codeTemplate: z.string().max(12_000).optional(),
+    language: z.enum(["javascript", "php", "html-css", "general"]).optional(),
+    pillar: z.string().trim().min(1).max(64).optional(),
     options: z
       .array(stage1OptionSchema)
       .min(4)
@@ -136,12 +140,13 @@ export const questionUpdateSchema = z
 
 export const questionCreateStage1Schema = z
   .object({
-    stage: z.literal(1).optional().default(1),
+    stage: z.union([z.literal(0), z.literal(1)]).optional().default(1),
     orderIndex: z.number().int().positive().optional(),
     title: z.string().trim().min(1).max(240),
     promptTemplate: z.string().trim().min(1).max(8000),
-    codeTemplate: z.string().min(1).max(12_000),
-    language: z.enum(["javascript", "php", "html-css"]),
+    codeTemplate: z.string().max(12_000).optional().default(""),
+    language: z.enum(["javascript", "php", "html-css", "general"]),
+    pillar: z.string().trim().min(1).max(64).optional(),
     points: z.number().finite().gt(0, "Points must be greater than 0").max(100).default(5),
     isActive: z.boolean().optional().default(true),
     options: z
@@ -155,6 +160,20 @@ export const questionCreateStage1Schema = z
   })
   .strict()
   .superRefine((data, ctx) => {
+    if (data.stage === 1 && data.codeTemplate.trim().length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["codeTemplate"],
+        message: "Code snippet is required for Stage 1 code questions",
+      });
+    }
+    if (data.stage === 1 && data.language === "general") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["language"],
+        message: "Stage 1 requires javascript, php, or html-css",
+      });
+    }
     const validIds = new Set(data.options.map((o) => o.id));
     for (const [idx, v] of data.variantPool.entries()) {
       if (!validIds.has(v.answerOption)) {
@@ -175,6 +194,7 @@ export const participantActionSchema = z.object({
 export interface BatchLifecycleState {
   status: BatchStatus;
   durationSeconds: number;
+  knowledgeDurationSeconds?: number;
   startedAt: Date | null;
   endsAt: Date | null;
   title: string;
@@ -184,6 +204,7 @@ export interface BatchLifecycleState {
 export interface BatchTransitionPatch {
   status?: BatchStatus;
   durationSeconds?: number;
+  knowledgeDurationSeconds?: number;
   startedAt?: Date | null;
   endsAt?: Date | null;
   title?: string;
@@ -216,7 +237,9 @@ export function resolveBatchTransition(
           error: `Cannot start trial from "${current.status}" status`,
         };
       }
-      const endsAt = new Date(now.getTime() + current.durationSeconds * 1000);
+      const totalSeconds =
+        (current.knowledgeDurationSeconds ?? 0) + current.durationSeconds;
+      const endsAt = new Date(now.getTime() + totalSeconds * 1000);
       return {
         ok: true,
         patch: {
@@ -271,6 +294,16 @@ export function resolveBatchTransition(
           };
         }
         patch.durationSeconds = input.durationSeconds;
+      }
+      if (input.knowledgeDurationSeconds !== undefined) {
+        if (current.status !== "draft" && current.status !== "lobby") {
+          return {
+            ok: false,
+            error:
+              "Knowledge duration can only be updated while batch is in draft or lobby",
+          };
+        }
+        patch.knowledgeDurationSeconds = input.knowledgeDurationSeconds;
       }
       if (input.title !== undefined) patch.title = input.title;
       if (input.subtitle !== undefined) patch.subtitle = input.subtitle;
@@ -396,6 +429,24 @@ export function rescaleStage3Points(
 }
 
 /**
+ * Builds a Stage 0 Knowledge QuestionConfig from validated payload fields.
+ */
+export function buildStage0Config(
+  input: Pick<z.infer<typeof questionCreateStage1Schema>, "pillar" | "options" | "variantPool">
+): Stage0QuestionConfig {
+  return {
+    stage: 0,
+    language: "general",
+    ...(input.pillar ? { pillar: input.pillar } : {}),
+    options: input.options.map((o) => ({ id: o.id, labelTemplate: o.labelTemplate })),
+    variantPool: input.variantPool.map((v) => ({
+      params: { ...v.params },
+      answerOption: v.answerOption,
+    })),
+  };
+}
+
+/**
  * Builds a Stage 1 QuestionConfig from validated Stage 1 payload fields.
  */
 export function buildStage1Config(
@@ -403,7 +454,7 @@ export function buildStage1Config(
 ): Stage1QuestionConfig {
   return {
     stage: 1,
-    language: input.language,
+    language: input.language === "general" ? "javascript" : input.language,
     options: input.options.map((o) => ({ id: o.id, labelTemplate: o.labelTemplate })),
     variantPool: input.variantPool.map((v) => ({
       params: { ...v.params },

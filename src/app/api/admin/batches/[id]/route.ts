@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { getDb } from "@/db/index";
 import { ensureDatabaseReady } from "@/db/migrate";
-import { batches } from "@/db/schema";
+import { batches, participants } from "@/db/schema";
 import { invalidateBatchStatusCache } from "@/lib/cache/batch-status";
 import {
   jsonNoStore,
@@ -92,6 +92,22 @@ export async function PATCH(request: Request, context: RouteContext) {
         .update(batches)
         .set(transition.patch)
         .where(eq(batches.id, batchId));
+    }
+
+    if (parsed.data.action === "extend") {
+      const addMs = parsed.data.minutes * 60_000;
+      await db
+        .update(participants)
+        .set({
+          techEndsAt: sql`DATE_ADD(${participants.techEndsAt}, INTERVAL ${Math.round(addMs / 1000)} SECOND)`,
+        })
+        .where(
+          and(
+            eq(participants.batchId, batchId),
+            isNotNull(participants.techEndsAt),
+            eq(participants.status, "in_progress")
+          )
+        );
     }
 
     invalidateBatchStatusCache(batchId);

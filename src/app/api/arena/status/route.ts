@@ -3,8 +3,11 @@ import { getDb } from "@/db/index";
 import { participants } from "@/db/schema";
 import { jsonNoStore, safeServerError } from "@/lib/api/http";
 import {
+  autoAdvanceExpiredKnowledgeStage,
   fetchBatchSnapshotCached,
+  hasKnowledgeStage,
   requireActiveParticipant,
+  resolveParticipantActiveTimer,
   toIsoOrNull,
 } from "@/lib/arena/participant-guard";
 
@@ -20,16 +23,13 @@ export async function GET(request: Request) {
       return auth.response;
     }
 
-    const { participant } = auth;
+    let participant = auth.participant;
     const batchSnapshot = await fetchBatchSnapshotCached(participant.batchId);
     if (!batchSnapshot) {
       return jsonNoStore({ error: "Batch not found" }, { status: 404 });
     }
 
     const now = new Date();
-    let effectiveStatus = participant.status;
-    let effectiveStartedAt = participant.startedAt;
-
     if (
       batchSnapshot.status === "running" &&
       (participant.status === "lobby" || participant.status === "not_joined")
@@ -50,30 +50,48 @@ export async function GET(request: Request) {
           )
         );
       if (updateResult && updateResult.affectedRows > 0) {
-        effectiveStatus = "in_progress";
-        effectiveStartedAt = startedAt;
+        participant = {
+          ...participant,
+          status: "in_progress",
+          startedAt,
+        };
       }
     }
 
-    const frozen = effectiveStatus === "frozen";
+    participant = await autoAdvanceExpiredKnowledgeStage(
+      participant,
+      batchSnapshot,
+      now
+    );
+
+    const frozen = participant.status === "frozen";
+    const knowledgeEnabled = hasKnowledgeStage(batchSnapshot);
+    const { timerScope, activeEndsAt } = resolveParticipantActiveTimer(
+      participant,
+      batchSnapshot
+    );
 
     return jsonNoStore({
       batchStatus: batchSnapshot.status,
       title: batchSnapshot.title ?? "",
       subtitle: batchSnapshot.subtitle ?? "",
       durationSeconds: batchSnapshot.durationSeconds,
+      knowledgeDurationSeconds: batchSnapshot.knowledgeDurationSeconds ?? 0,
+      hasKnowledgeStage: knowledgeEnabled,
+      timerScope,
       startedAt: toIsoOrNull(batchSnapshot.startedAt),
-      endsAt: toIsoOrNull(batchSnapshot.endsAt),
+      endsAt: toIsoOrNull(activeEndsAt),
+      batchEndsAt: toIsoOrNull(batchSnapshot.endsAt),
       serverNow: now.toISOString(),
       frozen,
       participant: {
         id: participant.id,
         name: participant.name,
-        status: effectiveStatus,
+        status: participant.status,
         currentStage: participant.currentStage,
         trustScore: participant.trustScore,
         disqualifiedReason: frozen ? participant.disqualifiedReason : null,
-        startedAt: toIsoOrNull(effectiveStartedAt),
+        startedAt: toIsoOrNull(participant.startedAt),
         submittedAt: toIsoOrNull(participant.submittedAt),
       },
     });

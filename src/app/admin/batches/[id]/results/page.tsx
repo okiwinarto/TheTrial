@@ -45,6 +45,7 @@ interface ResultsBatch {
   title: string;
   subtitle: string;
   durationSeconds: number;
+  knowledgeDurationSeconds?: number;
   status: BatchStatus;
   startedAt: string | null;
   endsAt: string | null;
@@ -58,6 +59,8 @@ interface LeaderboardRow {
   affiliation: string;
   status: ParticipantStatus;
   integrityTier: IntegrityTier;
+  finalScore?: number;
+  knowledgeScore?: number;
   technicalScore: number;
   stage1Score: number;
   stage2Score: number;
@@ -83,6 +86,7 @@ interface ReplayDetailResponse {
     startedAt: string | null;
     submittedAt: string | null;
     technicalScore: number;
+    knowledgeScore?: number;
     stage1Score: number;
     stage2Score: number;
     stage3Score: number;
@@ -146,6 +150,7 @@ export default function AdminBatchResultsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [top10Clean, setTop10Clean] = useState(false);
+  const [sortBy, setSortBy] = useState<"final" | "technical" | "knowledge">("final");
   const [tierFilter, setTierFilter] = useState<"all" | IntegrityTier>("all");
   const [search, setSearch] = useState("");
 
@@ -272,6 +277,8 @@ export default function AdminBatchResultsPage() {
     }
   }
 
+  const hasKnowledgeStage = (batch?.knowledgeDurationSeconds ?? 0) > 0;
+
   const displayedRows = useMemo(() => {
     const q = search.trim().toLowerCase();
 
@@ -288,12 +295,32 @@ export default function AdminBatchResultsPage() {
       );
     });
 
+    if (hasKnowledgeStage && sortBy !== "final") {
+      rows = [...rows].sort((a, b) => {
+        const aFrozen = a.status === "frozen";
+        const bFrozen = b.status === "frozen";
+        if (aFrozen !== bFrozen) return aFrozen ? 1 : -1;
+        if (sortBy === "technical") {
+          return (
+            b.technicalScore - a.technicalScore ||
+            (b.knowledgeScore ?? 0) - (a.knowledgeScore ?? 0) ||
+            a.rank - b.rank
+          );
+        }
+        return (
+          (b.knowledgeScore ?? 0) - (a.knowledgeScore ?? 0) ||
+          b.technicalScore - a.technicalScore ||
+          a.rank - b.rank
+        );
+      });
+    }
+
     if (top10Clean) {
       rows = rows.slice(0, 10);
     }
 
     return rows;
-  }, [leaderboard, top10Clean, tierFilter, search]);
+  }, [leaderboard, top10Clean, tierFilter, search, hasKnowledgeStage, sortBy]);
 
   const submissionByQuestionId = useMemo(() => {
     const map = new Map<
@@ -339,10 +366,15 @@ export default function AdminBatchResultsPage() {
               {t("Peringkat Hasil & Code Replay", "Ranked Leaderboard & Code Replay")}
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              {t(
-                "Diurutkan berdasarkan status lolos diskualifikasi, skor teknis, waktu selesai, dan trust score.",
-                "Sorted by non-disqualified status, technical score, completion time, and trust score."
-              )}
+              {hasKnowledgeStage
+                ? t(
+                    "Diurutkan default berdasarkan Skor Akhir (70% Teknis + 30% Wawasan), waktu selesai, dan trust score.",
+                    "Sorted by weighted Final Score (70% Technical + 30% Knowledge), completion time, and trust score."
+                  )
+                : t(
+                    "Diurutkan berdasarkan status lolos diskualifikasi, skor teknis, waktu selesai, dan trust score.",
+                    "Sorted by non-disqualified status, technical score, completion time, and trust score."
+                  )}
             </p>
           </div>
 
@@ -402,6 +434,30 @@ export default function AdminBatchResultsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {hasKnowledgeStage && (
+                <div className="mr-2 flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
+                  {(
+                    [
+                      ["final", t("Urut: Akhir (70/30)", "Sort: Final (70/30)")],
+                      ["technical", t("Teknis", "Technical")],
+                      ["knowledge", t("Wawasan", "Knowledge")],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSortBy(key)}
+                      className={`rounded px-2 py-0.5 transition-colors ${
+                        sortBy === key
+                          ? "bg-[var(--bg-elevated)] text-[var(--accent-focus)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {(["all", "Clean", "Review", "Flagged", "Disqualified"] as const).map(
                 (tier) => (
                   <button
@@ -447,9 +503,19 @@ export default function AdminBatchResultsPage() {
                     <th className="px-4 py-2.5 text-right">
                       {t("T1 / T2 / T3", "S1 / S2 / S3")}
                     </th>
+                    {hasKnowledgeStage && (
+                      <th className="px-4 py-2.5 text-right">
+                        {t("Wawasan", "Knowledge")}
+                      </th>
+                    )}
                     <th className="px-4 py-2.5 text-right">
                       {t("Skor Teknis", "Tech Score")}
                     </th>
+                    {hasKnowledgeStage && (
+                      <th className="px-4 py-2.5 text-right">
+                        {t("Skor Akhir", "Final Score")}
+                      </th>
+                    )}
                     <th className="px-4 py-2.5 text-right">{t("Waktu", "Time")}</th>
                     <th className="px-4 py-2.5 text-right">Trust</th>
                     <th className="px-4 py-2.5">{t("Kategori", "Tier")}</th>
@@ -493,9 +559,19 @@ export default function AdminBatchResultsPage() {
                           {row.stage2Score.toFixed(1)} /{" "}
                           {row.stage3Score.toFixed(1)}
                         </td>
+                        {hasKnowledgeStage && (
+                          <td className="px-4 py-2.5 text-right font-mono text-[var(--accent-focus)] print:text-black">
+                            {(row.knowledgeScore ?? 0).toFixed(1)}
+                          </td>
+                        )}
                         <td className="px-4 py-2.5 text-right font-mono font-semibold text-[var(--text-primary)] print:text-black">
                           {row.technicalScore.toFixed(1)}
                         </td>
+                        {hasKnowledgeStage && (
+                          <td className="px-4 py-2.5 text-right font-mono font-semibold text-[var(--status-clean)] print:text-black">
+                            {(row.finalScore ?? row.technicalScore).toFixed(1)}
+                          </td>
+                        )}
                         <td className="px-4 py-2.5 text-right font-mono text-[var(--text-secondary)] print:text-gray-700">
                           {formatSecondsClock(row.completionSeconds)}
                         </td>
@@ -555,9 +631,29 @@ export default function AdminBatchResultsPage() {
                       {getIntegrityTierLabel(deepDive.participant.integrityTier, locale)} · Trust{" "}
                       {deepDive.participant.trustScore}
                     </span>
-                    <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
-                      {t("Skor", "Score")} {deepDive.participant.technicalScore.toFixed(1)}
-                    </span>
+                    {hasKnowledgeStage ? (
+                      <>
+                        <span className="rounded border border-[var(--accent-focus)]/40 bg-[var(--accent-focus)]/10 px-2 py-0.5 font-mono text-[11px] text-[var(--accent-focus)]">
+                          {t("Wawasan", "Knowledge")}{" "}
+                          {(deepDive.participant.knowledgeScore ?? 0).toFixed(1)}
+                        </span>
+                        <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                          {t("Teknis", "Technical")}{" "}
+                          {deepDive.participant.technicalScore.toFixed(1)}
+                        </span>
+                        <span className="rounded border border-[var(--status-clean)]/40 bg-[var(--status-clean)]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--status-clean)]">
+                          {t("Akhir", "Final")}{" "}
+                          {(
+                            0.7 * deepDive.participant.technicalScore +
+                            0.3 * (deepDive.participant.knowledgeScore ?? 0)
+                          ).toFixed(1)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                        {t("Skor", "Score")} {deepDive.participant.technicalScore.toFixed(1)}
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--text-secondary)]">
                     <span>{deepDive.participant.email}</span>
@@ -653,7 +749,8 @@ export default function AdminBatchResultsPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
-                              {t("TAHAP", "STAGE")} {q.stage} · Q{q.orderIndex}
+                              {hasKnowledgeStage ? t("BABAK", "STAGE") : t("TAHAP", "STAGE")}{" "}
+                              {hasKnowledgeStage ? q.stage + 1 : q.stage} · Q{q.orderIndex}
                             </span>
                             <span className="text-sm font-semibold text-[var(--text-primary)]">
                               {q.title}

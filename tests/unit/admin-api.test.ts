@@ -72,7 +72,13 @@ describe("admin API schemas and lifecycle guards", () => {
       subtitle: "Intern Selection",
     });
     expect(parsedBatch.durationSeconds).toBe(1500);
-    expect(parsedBatch.questionBankPreset).toBe("intern_fullstack_ai_v2");
+    expect(parsedBatch.questionBankPreset).toBe("intern_4stage_rs_v3");
+    expect(
+      createBatchSchema.parse({
+        title: "3-Stage Batch",
+        questionBankPreset: "intern_fullstack_ai_v2",
+      }).questionBankPreset
+    ).toBe("intern_fullstack_ai_v2");
     expect(
       createBatchSchema.parse({
         title: "Legacy Batch",
@@ -203,6 +209,27 @@ describe("admin API schemas and lifecycle guards", () => {
       }).success
     ).toBe(false);
 
+    expect(
+      questionCreateStage1Schema.safeParse({
+        stage: 0,
+        language: "general",
+        pillar: "hospital_pdp",
+        title: "Custom Hospital UU PDP Question",
+        promptTemplate: "Scenario question",
+        codeTemplate: "",
+        points: 5,
+        options: [
+          { id: "A", labelTemplate: "Opt A" },
+          { id: "B", labelTemplate: "Opt B" },
+          { id: "C", labelTemplate: "Opt C" },
+          { id: "D", labelTemplate: "Opt D" },
+          { id: "E", labelTemplate: "Opt E" },
+          { id: "F", labelTemplate: "Opt F" },
+        ],
+        variantPool: [{ params: { CTX: "RME" }, answerOption: "A" }],
+      }).success
+    ).toBe(true);
+
     // Rejects creating Stage 2/3 questions via POST
     expect(
       questionCreateStage1Schema.safeParse({
@@ -227,11 +254,29 @@ describe("admin API schemas and lifecycle guards", () => {
     const draftBatch = {
       status: "draft" as const,
       durationSeconds: 900,
+      knowledgeDurationSeconds: 0,
       startedAt: null,
       endsAt: null,
       title: "Batch 1",
       subtitle: "",
     };
+
+    const fourStageStart = resolveBatchTransition(
+      {
+        ...draftBatch,
+        status: "lobby",
+        knowledgeDurationSeconds: 600,
+        durationSeconds: 1500,
+      },
+      { action: "start" },
+      now
+    );
+    expect(fourStageStart.ok).toBe(true);
+    if (fourStageStart.ok) {
+      expect(fourStageStart.patch.endsAt?.toISOString()).toBe(
+        "2026-12-03T10:35:00.000Z"
+      );
+    }
 
     const toLobby = resolveBatchTransition(draftBatch, { action: "open_lobby" }, now);
     expect(toLobby.ok).toBe(true);

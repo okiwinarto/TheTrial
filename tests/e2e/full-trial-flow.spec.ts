@@ -69,6 +69,70 @@ const FIXED_FILTER_RANK_APPLICANTS = `function filterAndRankApplicants(applicant
   }));
 }`;
 
+function pickKnowledgeMatcher(questionTitle: string): RegExp {
+  if (/Pemisahan Environment/i.test(questionTitle)) {
+    return /Environment staging sebagai tempat simulasi/i;
+  }
+  if (/Alur Kerja Git Branch/i.test(questionTitle)) {
+    return /feature branch terpisah/i;
+  }
+  if (/Fungsi File \.env/i.test(questionTitle)) {
+    return /kredensial rahasia dan konfigurasi spesifik/i;
+  }
+  if (/Langkah Awal Troubleshooting/i.test(questionTitle)) {
+    return /catatan error log server/i;
+  }
+  if (/Validasi Input: Frontend vs Backend/i.test(questionTitle)) {
+    return /dilewati pengguna lewat DevTools/i;
+  }
+  if (/Kode Status HTTP/i.test(questionTitle)) {
+    return /403 Forbidden/i;
+  }
+  if (/Caching & CDN/i.test(questionTitle)) {
+    return /mempercepat waktu muat halaman/i;
+  }
+  if (/AI Coding Assistant/i.test(questionTitle)) {
+    return /berhalusinasi memakai library/i;
+  }
+  if (/Cross-Platform Mobile/i.test(questionTitle)) {
+    return /framework cross-platform untuk Android dan iOS/i;
+  }
+  if (/Hot Reload/i.test(questionTitle)) {
+    return /menjaga state layar saat ini/i;
+  }
+  if (/Penyimpanan Token Login Aman/i.test(questionTitle)) {
+    return /Android Keystore \/ iOS Keychain/i;
+  }
+  if (/Format APK vs AAB/i.test(questionTitle)) {
+    return /AAB \(Android App Bundle\)/i;
+  }
+  if (/Menyimpan Password Pengguna/i.test(questionTitle)) {
+    return /bcrypt atau Argon2/i;
+  }
+  if (/Celah IDOR/i.test(questionTitle)) {
+    return /Broken Object Level Authorization/i;
+  }
+  if (/RBAC & Least Privilege/i.test(questionTitle)) {
+    return /hak akses seminimal mungkin sesuai tugasnya/i;
+  }
+  if (/Memilih & Mengaudit Library/i.test(questionTitle)) {
+    return /hindari typosquatting/i;
+  }
+  if (/Klasifikasi Data Kesehatan/i.test(questionTitle)) {
+    return /Data Pribadi yang bersifat Spesifik/i;
+  }
+  if (/Data Pasien Asli/i.test(questionTitle)) {
+    return /data dummy\/sintetis atau data teranonimisasi/i;
+  }
+  if (/Integritas Rekam Medis Elektronik/i.test(questionTitle)) {
+    return /no hard-delete/i;
+  }
+  if (/Insiden Kebocoran Data/i.test(questionTitle)) {
+    return /3×24 jam sesuai UU PDP/i;
+  }
+  return /^A/;
+}
+
 function pickStage1Matcher(questionTitle: string): RegExp {
   if (/SQL Injection/i.test(questionTitle)) {
     return /prepared statement/i;
@@ -95,7 +159,7 @@ function pickStage1Matcher(questionTitle: string): RegExp {
 }
 
 test.describe("The Trial — Full End-to-End Flow", () => {
-  test("Admin and Candidate complete Lobby, 3-stage Arena, /submitted, Leaderboard, and Code Replay", async ({
+  test("Admin and Candidate complete Lobby, 4-stage Arena, /submitted, Leaderboard, and Code Replay", async ({
     browser,
   }) => {
     const adminPassword = process.env.ADMIN_PASSWORD;
@@ -143,9 +207,9 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         adminPage.getByRole("heading", { name: "Daftar Batch Ujian" })
       ).toBeVisible();
 
-      // 2. Create batch (verifies default 12-question / 6-option preset + 25m duration)
+      // 2. Create batch (verifies default 32-question / 4-stage / 6-option preset + 10m + 25m duration)
       await adminPage.getByRole("button", { name: "Batch Baru" }).click();
-      await expect(adminPage.getByText("ISI 12 SOAL · 6 OPSI")).toBeVisible();
+      await expect(adminPage.getByText("ISI 32 SOAL · 6 OPSI")).toBeVisible();
       await adminPage
         .getByPlaceholder("cth. Seleksi Magang Programmer — Gelombang 1")
         .fill(batchTitle);
@@ -227,10 +291,44 @@ test.describe("The Trial — Full End-to-End Flow", () => {
 
       await candidatePage.waitForURL("**/arena", { timeout: 20_000 });
       await expect(
-        candidatePage.getByText(/BABAK 01 · SOAL 1 DARI 7/)
+        candidatePage.getByText(/BABAK 01 \(WAWASAN\) · SOAL 1 DARI 20/)
       ).toBeVisible();
 
-      // 7. Candidate completes Stage 1 (7 questions, 6 options A-F each)
+      // 7a. Candidate completes Stage 0 Knowledge Sprint (20 questions, 6 options A-F each)
+      for (let idx = 0; idx < 20; idx += 1) {
+        if (idx > 0) {
+          await candidatePage
+            .getByRole("button", { name: new RegExp(`^${idx + 1}$`) })
+            .click();
+        }
+        await expect(
+          candidatePage.getByText(
+            new RegExp(`BABAK 01 \\(WAWASAN\\) · SOAL ${idx + 1} DARI 20`)
+          )
+        ).toBeVisible();
+
+        const titleText = (
+          await candidatePage.locator("h2").first().innerText()
+        ).trim();
+        const optionMatcher = pickKnowledgeMatcher(titleText);
+        await candidatePage
+          .locator("button", { hasText: optionMatcher })
+          .first()
+          .click();
+      }
+
+      await expect(candidatePage.getByText("20/20 terjawab")).toBeVisible();
+      await candidatePage
+        .getByRole("button", { name: /Kunci Babak 1 & Lanjut ke Babak Teknis/ })
+        .click();
+      await candidatePage
+        .getByRole("button", { name: "Konfirmasi & Lanjut" })
+        .click();
+
+      // 7b. Candidate completes Stage 1 Technical Canvas MC (displayed as BABAK 02, 7 questions)
+      await expect(
+        candidatePage.getByText(/BABAK 02 · SOAL 1 DARI 7/)
+      ).toBeVisible();
       for (let idx = 0; idx < 7; idx += 1) {
         if (idx > 0) {
           await candidatePage
@@ -239,7 +337,7 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         }
         await expect(
           candidatePage.getByText(
-            new RegExp(`BABAK 01 · SOAL ${idx + 1} DARI 7`)
+            new RegExp(`BABAK 02 · SOAL ${idx + 1} DARI 7`)
           )
         ).toBeVisible();
 
@@ -255,15 +353,15 @@ test.describe("The Trial — Full End-to-End Flow", () => {
 
       await expect(candidatePage.getByText("7/7 terjawab")).toBeVisible();
       await candidatePage
-        .getByRole("button", { name: /Kunci Babak 1 & Lanjut ke Babak 2/ })
+        .getByRole("button", { name: /Kunci Babak 2 & Lanjut ke Babak 3/ })
         .click();
       await candidatePage
         .getByRole("button", { name: "Konfirmasi & Lanjut" })
         .click();
 
-      // 8. Candidate executes 3 live SQL queries in Stage 2 (sql.js) & submits
+      // 8. Candidate executes 3 live SQL queries in Stage 2 (displayed as BABAK 03) & submits
       await expect(
-        candidatePage.getByText(/BABAK 02 · QUERY 1 DARI 3/)
+        candidatePage.getByText(/BABAK 03 · QUERY 1 DARI 3/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
@@ -294,7 +392,7 @@ ORDER BY birth_year DESC, full_name ASC`;
 
       await candidatePage.getByRole("button", { name: /^SQL 2/ }).click();
       await expect(
-        candidatePage.getByText(/BABAK 02 · QUERY 2 DARI 3/)
+        candidatePage.getByText(/BABAK 03 · QUERY 2 DARI 3/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
@@ -328,7 +426,7 @@ ORDER BY total_revenue DESC, d.department ASC`;
 
       await candidatePage.getByRole("button", { name: /^SQL 3/ }).click();
       await expect(
-        candidatePage.getByText(/BABAK 02 · QUERY 3 DARI 3/)
+        candidatePage.getByText(/BABAK 03 · QUERY 3 DARI 3/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
@@ -361,15 +459,15 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
       ).toBeVisible();
 
       await candidatePage
-        .getByRole("button", { name: /Kunci Babak 2 & Lanjut ke Babak 3/ })
+        .getByRole("button", { name: /Kunci Babak 3 & Lanjut ke Babak 4/ })
         .click();
       await candidatePage
         .getByRole("button", { name: "Konfirmasi & Lanjut" })
         .click();
 
-      // 9. Candidate debugs Stage 3 in Web Worker + completes 6-choice 45s Defense + Final Submit
+      // 9. Candidate debugs Stage 3 (displayed as BABAK 04) in Web Worker + completes 6-choice 45s Defense + Final Submit
       await expect(
-        candidatePage.getByText(/TAHAP 03 · TUGAS 1 DARI 2/)
+        candidatePage.getByText(/BABAK 04 · TUGAS 1 DARI 2/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 
@@ -399,7 +497,7 @@ ORDER BY v.fee_idr DESC, v.id ASC`;
 
       await candidatePage.getByRole("button", { name: /^Debug 2/ }).click();
       await expect(
-        candidatePage.getByText(/TAHAP 03 · TUGAS 2 DARI 2/)
+        candidatePage.getByText(/BABAK 04 · TUGAS 2 DARI 2/)
       ).toBeVisible();
       await candidatePage.waitForTimeout(80);
 

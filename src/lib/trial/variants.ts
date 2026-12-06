@@ -3,6 +3,7 @@ import type {
   ClinicSchemaColumnSummary,
   QuestionConfig,
   QuestionOptionTemplate,
+  Stage0QuestionConfig,
   Stage1QuestionConfig,
   Stage2QuestionConfig,
   Stage3QuestionConfig,
@@ -11,7 +12,7 @@ import type {
 
 export interface StoredQuestion {
   id: number;
-  stage: 1 | 2 | 3 | number;
+  stage: 0 | 1 | 2 | 3 | number;
   orderIndex: number;
   type: string;
   title: string;
@@ -26,6 +27,20 @@ export interface StoredQuestion {
 export interface ClientQuestionOption {
   id: ChoiceId;
   label: string;
+}
+
+export interface ClientStage0QuestionPayload {
+  id: number;
+  stage: 0;
+  orderIndex: number;
+  type: string;
+  language: "general";
+  pillar?: string;
+  title: string;
+  prompt: string;
+  code: string;
+  points: number;
+  options: ClientQuestionOption[];
 }
 
 export interface ClientStage1QuestionPayload {
@@ -76,13 +91,14 @@ export interface ClientStage3QuestionPayload {
 }
 
 export type ClientQuestionPayload =
+  | ClientStage0QuestionPayload
   | ClientStage1QuestionPayload
   | ClientStage2QuestionPayload
   | ClientStage3QuestionPayload;
 
 export interface ServerQuestionSpec {
   id: number;
-  stage: 1 | 2 | 3;
+  stage: 0 | 1 | 2 | 3;
   orderIndex: number;
   type: string;
   title: string;
@@ -185,6 +201,47 @@ function shuffleOptions(
   });
 
   return { options, correctAnswer: mappedCorrect };
+}
+
+function materializeStage0(
+  question: StoredQuestion,
+  config: Stage0QuestionConfig,
+  rng: () => number
+): { client: ClientStage0QuestionPayload; server: ServerQuestionSpec } {
+  const variant = pickVariant(config.variantPool, rng);
+  const params = variant?.params ?? {};
+  const originalAnswer = variant?.answerOption ?? "A";
+  const { options, correctAnswer } = shuffleOptions(
+    config.options,
+    originalAnswer,
+    params,
+    rng
+  );
+
+  return {
+    client: {
+      id: question.id,
+      stage: 0,
+      orderIndex: question.orderIndex,
+      type: question.type,
+      language: config.language,
+      pillar: config.pillar,
+      title: question.title,
+      prompt: interpolateTemplate(question.promptTemplate, params),
+      code: "",
+      points: question.points,
+      options,
+    },
+    server: {
+      id: question.id,
+      stage: 0,
+      orderIndex: question.orderIndex,
+      type: question.type,
+      title: question.title,
+      points: question.points,
+      correctAnswer,
+    },
+  };
 }
 
 function materializeStage1(
@@ -328,6 +385,8 @@ function materializeCore(
   );
 
   switch (config.stage) {
+    case 0:
+      return materializeStage0(question, config, rng);
     case 1:
       return materializeStage1(question, config, rng);
     case 2:
@@ -335,6 +394,27 @@ function materializeCore(
     case 3:
       return materializeStage3(question, config, rng);
   }
+}
+
+/**
+ * Deterministically orders questions within a stage per candidate.
+ * Stage 0 (Knowledge Sprint) shuffles question order per `variantSeed` to deter neighbor peeking,
+ * while technical stages keep canonical `orderIndex` order.
+ */
+export function orderStageQuestionsForCandidate<
+  T extends { id: number; stage: number; orderIndex: number },
+>(stageQuestions: readonly T[], variantSeed: number): T[] {
+  const copy = [...stageQuestions];
+  if (copy.length <= 1 || copy[0]?.stage !== 0) {
+    return copy;
+  }
+
+  const rng = createRng(mixSeed(variantSeed, 0, 999, 0));
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 /**

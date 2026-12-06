@@ -12,6 +12,7 @@ import {
 } from "@/lib/api/http";
 import {
   applySafeVariantParams,
+  buildStage0Config,
   buildStage1Config,
   questionCreateStage1Schema,
   questionUpdateSchema,
@@ -45,6 +46,7 @@ export async function GET(_request: Request, context: RouteContext) {
         title: batches.title,
         subtitle: batches.subtitle,
         status: batches.status,
+        knowledgeDurationSeconds: batches.knowledgeDurationSeconds,
       })
       .from(batches)
       .where(eq(batches.id, batchId))
@@ -99,13 +101,14 @@ export async function PATCH(request: Request, context: RouteContext) {
       return jsonNoStore({ error: "Question not found in this batch" }, { status: 404 });
     }
 
-    const hasStage1OnlyFields =
+    const hasMcOnlyFields =
       parsed.data.codeTemplate !== undefined ||
       parsed.data.language !== undefined ||
+      parsed.data.pillar !== undefined ||
       parsed.data.options !== undefined ||
       parsed.data.variantPool !== undefined;
 
-    if (existing.stage !== 1 && hasStage1OnlyFields) {
+    if (existing.stage !== 0 && existing.stage !== 1 && hasMcOnlyFields) {
       return jsonNoStore(
         {
           error:
@@ -117,8 +120,27 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     let nextConfig: QuestionConfig = structuredClone(existing.configJson);
 
-    if (existing.stage === 1 && nextConfig.stage === 1) {
-      if (parsed.data.language !== undefined) {
+    if (existing.stage === 0 && nextConfig.stage === 0) {
+      if (parsed.data.pillar !== undefined) {
+        nextConfig.pillar = parsed.data.pillar;
+      }
+      if (parsed.data.options !== undefined) {
+        nextConfig.options = parsed.data.options.map((o) => ({
+          id: o.id,
+          labelTemplate: o.labelTemplate,
+        }));
+      }
+      if (parsed.data.variantPool !== undefined) {
+        nextConfig.variantPool = parsed.data.variantPool.map((v) => ({
+          params: { ...v.params },
+          answerOption: v.answerOption,
+        }));
+      }
+    } else if (existing.stage === 1 && nextConfig.stage === 1) {
+      if (
+        parsed.data.language !== undefined &&
+        parsed.data.language !== "general"
+      ) {
         nextConfig.language = parsed.data.language;
       }
       if (parsed.data.options !== undefined) {
@@ -211,25 +233,30 @@ export async function POST(request: Request, context: RouteContext) {
       return jsonNoStore({ error: "Batch not found" }, { status: 404 });
     }
 
+    const targetStage = parsed.data.stage;
+
     let orderIndex = parsed.data.orderIndex;
     if (orderIndex === undefined) {
       const [maxRow] = await db
         .select({ maxOrder: sql<number>`COALESCE(MAX(${questions.orderIndex}), 0)` })
         .from(questions)
-        .where(and(eq(questions.batchId, batchId), eq(questions.stage, 1)));
+        .where(and(eq(questions.batchId, batchId), eq(questions.stage, targetStage)));
       orderIndex = Number(maxRow?.maxOrder ?? 0) + 1;
     }
 
-    const configJson = buildStage1Config(parsed.data);
+    const configJson =
+      targetStage === 0
+        ? buildStage0Config(parsed.data)
+        : buildStage1Config(parsed.data);
 
     const [insertRes] = await db.insert(questions).values({
       batchId,
-      stage: 1,
+      stage: targetStage,
       orderIndex,
-      type: "mc_bug_spot",
+      type: targetStage === 0 ? "knowledge_mc" : "mc_bug_spot",
       title: parsed.data.title,
       promptTemplate: parsed.data.promptTemplate,
-      codeTemplate: parsed.data.codeTemplate,
+      codeTemplate: targetStage === 0 ? "" : parsed.data.codeTemplate,
       configJson,
       points: parsed.data.points,
       isActive: parsed.data.isActive,

@@ -8,6 +8,7 @@ export interface BatchStatusSnapshot {
   startedAt: Date | string | null;
   endsAt: Date | string | null;
   durationSeconds: number;
+  knowledgeDurationSeconds?: number;
   title?: string;
   subtitle?: string;
 }

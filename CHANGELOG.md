@@ -2,6 +2,20 @@
 
 All notable changes to **The Trial** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-06
+
+### Added
+- **Opening Stage — Workplace & Hospital IT Knowledge Sprint (`stage=0`, displayed as Babak 1 in 4-stage batches):**
+  - 20 beginner-friendly, fresh-graduate calibrated MC scenarios (`6` choices `A–F`, `5` pts each = `0–100` Knowledge Score) in `src/lib/seed/knowledge-questions.ts` covering 5 pillars × 4 questions: **Environment & Workflow**, **Tech Stack & AI Trends**, **Mobile App Dev (Flutter/Dart & React Native)**, **Safe Coding**, and **Hospital IT (RME Permenkes 24/2022 & UU PDP No. 27/2022)**.
+  - Watermarked anti-copy HiDPI Canvas (`src/components/arena/ScenarioCanvas.tsx`) and 20-question Stage 0 view (`src/components/arena/Stage0KnowledgeView.tsx`) with per-candidate deterministic question ordering (`orderStageQuestionsForCandidate`).
+  - Dedicated server-enforced Stage 0 timer (`batches.knowledge_duration_seconds`, default `600s` / 10m) with automatic expiry advance into a full technical timer (`participants.tech_started_at`, `participants.tech_ends_at`, default `1500s` / 25m).
+  - Non-destructive `INFORMATION_SCHEMA` additive MySQL column migration in `src/db/migrate.ts` (`knowledge_duration_seconds`, `knowledge_score`, `tech_started_at`, `tech_ends_at`).
+  - Default preset `intern_4stage_rs_v3` (32 questions · 10m + 25m), `70% Technical + 30% Knowledge` weighted ranking in `src/lib/trial/ranking.ts`, and sort switcher + score columns in `/admin/batches/[id]/results` & CSV exports.
+
+### Changed
+- Updated `/`, `/lobby`, `/arena`, `/admin`, `/admin/batches/[id]/questions`, and `/admin/batches/[id]/live` to support both 4-stage batches and legacy 3-stage batches (`intern_fullstack_ai_v2`, `legacy_clinic_v1`) with zero breaking changes.
+- Updated unit tests (`schema-and-seed`, `trial-core`, `admin-api`, `arena-lifecycle`), Playwright E2E flow (`tests/e2e/full-trial-flow.spec.ts`), `README.md`, and `package.json` to `1.3.0`.
+
 ## [1.2.1] - 2026-12-04
 
 ### Added

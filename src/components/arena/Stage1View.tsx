@@ -10,6 +10,7 @@ import { CodeCanvas } from "./CodeCanvas";
 export interface Stage1ViewProps {
   questions: ClientStage1QuestionPayload[];
   answers: Record<number, ChoiceId | undefined>;
+  displayStageNumber?: number;
   onSelectAnswer: (questionId: number, choice: ChoiceId) => void;
   onCanaryTriggered: () => void;
   onSubmitStage: () => Promise<void>;
@@ -19,6 +20,7 @@ export interface Stage1ViewProps {
 export function Stage1View({
   questions,
   answers,
+  displayStageNumber = 1,
   onSelectAnswer,
   onCanaryTriggered,
   onSubmitStage,
@@ -82,8 +84,8 @@ export function Stage1View({
           <div className="space-y-1">
             <div className="font-mono text-xs text-[var(--accent-focus)]">
               {t(
-                `BABAK 01 · SOAL ${safeIndex + 1} DARI ${questions.length}`,
-                `STAGE 01 · QUESTION ${safeIndex + 1} OF ${questions.length}`
+                `BABAK 0${displayStageNumber} · SOAL ${safeIndex + 1} DARI ${questions.length}`,
+                `STAGE 0${displayStageNumber} · QUESTION ${safeIndex + 1} OF ${questions.length}`
               )}
             </div>
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">
@@ -170,8 +172,8 @@ export function Stage1View({
             <Lock className="h-3.5 w-3.5" />
             <span>
               {t(
-                "Kunci Babak 1 & Lanjut ke Babak 2",
-                "Lock Stage 1 & Advance to Stage 2"
+                `Kunci Babak ${displayStageNumber} & Lanjut ke Babak ${displayStageNumber + 1}`,
+                `Lock Stage ${displayStageNumber} & Advance to Stage ${displayStageNumber + 1}`
               )}
             </span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -186,7 +188,10 @@ export function Stage1View({
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--status-warn)]" />
               <div className="space-y-1.5">
                 <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                  {t("Konfirmasi Kunci Babak 1", "Confirm Stage 1 Lock")}
+                  {t(
+                    `Konfirmasi Kunci Babak ${displayStageNumber}`,
+                    `Confirm Stage ${displayStageNumber} Lock`
+                  )}
                 </h3>
                 <p className="text-sm text-[var(--text-secondary)]">
                   {t("Anda baru menjawab", "You have answered")}{" "}
@@ -194,8 +199,8 @@ export function Stage1View({
                     {answeredCount} {t("dari", "of")} {questions.length}
                   </span>{" "}
                   {t(
-                    "soal. Setelah dikunci, Anda tidak dapat kembali ke Babak 1.",
-                    "questions. Once locked, you cannot return to Stage 1."
+                    `soal. Setelah dikunci, Anda tidak dapat kembali ke Babak ${displayStageNumber}.`,
+                    `questions. Once locked, you cannot return to Stage ${displayStageNumber}.`
                   )}
                 </p>
               </div>

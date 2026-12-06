@@ -1,10 +1,17 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
 import { getDb } from "@/db/index";
 import { ensureDatabaseReady } from "@/db/migrate";
-import { batches, participants, type ParticipantRow } from "@/db/schema";
+import {
+  batches,
+  participants,
+  questions,
+  submissions,
+  type ParticipantRow,
+} from "@/db/schema";
 import { jsonNoStore } from "@/lib/api/http";
+import { gradeAndPersistQuestions } from "@/lib/arena/grading-service";
 import {
   PARTICIPANT_COOKIE_NAME,
   verifyParticipantCookie,
@@ -97,7 +104,7 @@ export function capSubmittedAt(endsAt: Date, now: Date): Date {
 }
 
 /**
- * Enforces one-way stage lock: candidates may only access their exact `currentStage`.
+ * Enforces one-way stage lock: candidates may only access their exact `currentStage` (`0..3`).
  */
 export function canAccessStage(
   currentStage: number,
@@ -106,19 +113,199 @@ export function canAccessStage(
   return (
     Number.isInteger(currentStage) &&
     Number.isInteger(requestedStage) &&
-    currentStage >= 1 &&
+    currentStage >= 0 &&
     currentStage <= 3 &&
     requestedStage === currentStage
   );
 }
 
 /**
- * Advances one-way stage progression (`1 -> 2 -> 3`); returns `null` when already at Stage 3.
+ * Advances one-way stage progression (`0 -> 1 -> 2 -> 3`); returns `null` when already at Stage 3.
  */
-export function getNextStage(currentStage: number): 2 | 3 | null {
+export function getNextStage(currentStage: number): 1 | 2 | 3 | null {
+  if (currentStage === 0) return 1;
   if (currentStage === 1) return 2;
   if (currentStage === 2) return 3;
   return null;
+}
+
+export function hasKnowledgeStage(batch: {
+  knowledgeDurationSeconds?: number | null;
+}): boolean {
+  return (batch.knowledgeDurationSeconds ?? 0) > 0;
+}
+
+/**
+ * Returns the authoritative deadline for Stage 0 (Knowledge Sprint), capped at `batch.endsAt`.
+ */
+export function computeKnowledgeEndsAt(batch: {
+  startedAt: Date | string | null;
+  endsAt: Date | string | null;
+  knowledgeDurationSeconds?: number | null;
+}): Date | null {
+  if (!hasKnowledgeStage(batch)) return null;
+  const startedAt = toDateOrNull(batch.startedAt);
+  if (!startedAt) return null;
+
+  const rawMs = startedAt.getTime() + (batch.knowledgeDurationSeconds ?? 0) * 1000;
+  const batchEndsAt = toDateOrNull(batch.endsAt);
+  if (batchEndsAt && rawMs > batchEndsAt.getTime()) {
+    return new Date(batchEndsAt.getTime());
+  }
+  return new Date(rawMs);
+}
+
+/**
+ * Computes `{ techStartedAt, techEndsAt }` when a candidate finishes Stage 0 (either early
+ * or when Stage 0's dedicated timer expires) so Stages 1-3 get a full technical window
+ * capped cleanly by `batch.endsAt`.
+ */
+export function computeTechnicalWindow(
+  now: Date,
+  batch: {
+    startedAt: Date | string | null;
+    endsAt: Date | string | null;
+    durationSeconds: number;
+    knowledgeDurationSeconds?: number | null;
+  }
+): { techStartedAt: Date; techEndsAt: Date } {
+  const knowledgeEndsAt = computeKnowledgeEndsAt(batch);
+  const techStartedAt =
+    knowledgeEndsAt && now.getTime() > knowledgeEndsAt.getTime()
+      ? new Date(knowledgeEndsAt.getTime())
+      : new Date(now.getTime());
+
+  const rawTechEndsMs = techStartedAt.getTime() + batch.durationSeconds * 1000;
+  const batchEndsAt = toDateOrNull(batch.endsAt);
+  const techEndsAt =
+    batchEndsAt && rawTechEndsMs > batchEndsAt.getTime()
+      ? new Date(batchEndsAt.getTime())
+      : new Date(rawTechEndsMs);
+
+  return { techStartedAt, techEndsAt };
+}
+
+/**
+ * Resolves which timer deadline applies to the participant's current stage (`knowledge` vs `technical`).
+ */
+export function resolveParticipantActiveTimer(
+  participant: Pick<ParticipantRow, "currentStage" | "techEndsAt">,
+  batch: {
+    startedAt: Date | string | null;
+    endsAt: Date | string | null;
+    knowledgeDurationSeconds?: number | null;
+  }
+): { timerScope: "knowledge" | "technical"; activeEndsAt: Date | null } {
+  if (participant.currentStage === 0 && hasKnowledgeStage(batch)) {
+    return {
+      timerScope: "knowledge",
+      activeEndsAt: computeKnowledgeEndsAt(batch),
+    };
+  }
+
+  const batchEndsAt = toDateOrNull(batch.endsAt);
+  const techEndsAt = toDateOrNull(participant.techEndsAt);
+  if (!techEndsAt) {
+    return { timerScope: "technical", activeEndsAt: batchEndsAt };
+  }
+  if (batchEndsAt && techEndsAt.getTime() > batchEndsAt.getTime()) {
+    return { timerScope: "technical", activeEndsAt: batchEndsAt };
+  }
+  return { timerScope: "technical", activeEndsAt: techEndsAt };
+}
+
+/**
+ * If Stage 0 (Knowledge Sprint) expired past the 15s grace window while the batch is still running,
+ * server-grades saved Stage 0 drafts and atomically advances `currentStage` from `0 -> 1`.
+ */
+export async function autoAdvanceExpiredKnowledgeStage(
+  participant: ParticipantRow,
+  batch: {
+    id: number;
+    status: BatchStatus;
+    startedAt: Date | string | null;
+    endsAt: Date | string | null;
+    durationSeconds: number;
+    knowledgeDurationSeconds?: number | null;
+  },
+  now: Date
+): Promise<ParticipantRow> {
+  if (
+    batch.status !== "running" ||
+    participant.status === "frozen" ||
+    participant.status === "submitted" ||
+    participant.currentStage !== 0 ||
+    !hasKnowledgeStage(batch)
+  ) {
+    return participant;
+  }
+
+  const knowledgeEndsAt = computeKnowledgeEndsAt(batch);
+  if (!knowledgeEndsAt || isWithinSubmitGraceWindow(knowledgeEndsAt, now)) {
+    return participant;
+  }
+
+  const db = getDb();
+  const stage0Questions = await db
+    .select()
+    .from(questions)
+    .where(
+      and(
+        eq(questions.batchId, participant.batchId),
+        eq(questions.stage, 0),
+        eq(questions.isActive, true)
+      )
+    )
+    .orderBy(asc(questions.orderIndex), asc(questions.id));
+
+  const existingStage0Subs = await db
+    .select()
+    .from(submissions)
+    .where(
+      and(
+        eq(submissions.participantId, participant.id),
+        eq(submissions.stage, 0)
+      )
+    );
+
+  const breakdown = await gradeAndPersistQuestions({
+    participant,
+    targetQuestions: stage0Questions,
+    existingSubmissions: existingStage0Subs,
+    incomingAnswers: [],
+    effectiveSubmittedAt: knowledgeEndsAt,
+    now,
+  });
+
+  const { techStartedAt, techEndsAt } = computeTechnicalWindow(now, batch);
+
+  await db
+    .update(participants)
+    .set({
+      currentStage: 1,
+      knowledgeScore: breakdown.knowledgeScore,
+      techStartedAt,
+      techEndsAt,
+      status: "in_progress",
+      startedAt: participant.startedAt ?? now,
+      lastSeenAt: now,
+    })
+    .where(
+      and(
+        eq(participants.id, participant.id),
+        eq(participants.currentStage, 0),
+        ne(participants.status, "frozen"),
+        ne(participants.status, "submitted")
+      )
+    );
+
+  const [fresh] = await db
+    .select()
+    .from(participants)
+    .where(eq(participants.id, participant.id))
+    .limit(1);
+
+  return fresh ?? participant;
 }
 
 /**
@@ -252,6 +439,7 @@ export async function fetchBatchSnapshotCached(
         startedAt: batches.startedAt,
         endsAt: batches.endsAt,
         durationSeconds: batches.durationSeconds,
+        knowledgeDurationSeconds: batches.knowledgeDurationSeconds,
         title: batches.title,
         subtitle: batches.subtitle,
       })

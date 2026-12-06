@@ -23,6 +23,9 @@ import {
   capSubmittedAt,
   canAccessStage,
   getNextStage,
+  computeKnowledgeEndsAt,
+  computeTechnicalWindow,
+  resolveParticipantActiveTimer,
   readLimitedSyncJson,
   SYNC_MAX_BYTES,
   SUBMIT_GRACE_WINDOW_MS,
@@ -357,7 +360,10 @@ describe("candidate device lock, stage lock, and submit grace window", () => {
     expect(SYNC_MAX_BYTES).toBe(65536);
   });
 
-  it("enforces one-way stage lock and monotonic stage progression (1 -> 2 -> 3)", () => {
+  it("enforces one-way stage lock and monotonic stage progression (0 -> 1 -> 2 -> 3)", () => {
+    expect(canAccessStage(0, 0)).toBe(true);
+    expect(canAccessStage(0, 1)).toBe(false);
+    expect(canAccessStage(1, 0)).toBe(false);
     expect(canAccessStage(1, 1)).toBe(true);
     expect(canAccessStage(1, 2)).toBe(false);
     expect(canAccessStage(2, 1)).toBe(false);
@@ -365,6 +371,7 @@ describe("candidate device lock, stage lock, and submit grace window", () => {
     expect(canAccessStage(3, 2)).toBe(false);
     expect(canAccessStage(3, 3)).toBe(true);
 
+    expect(getNextStage(0)).toBe(1);
     expect(getNextStage(1)).toBe(2);
     expect(getNextStage(2)).toBe(3);
     expect(getNextStage(3)).toBeNull();
@@ -407,6 +414,7 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
         title: "The Trial Batch 1",
         subtitle: "Intern Selection",
         durationSeconds: 900,
+        knowledgeDurationSeconds: 0,
         status: "running",
         startedAt: new Date("2026-12-03T10:00:00.000Z"),
         endsAt: new Date("2026-12-03T10:15:00.000Z"),
@@ -425,8 +433,11 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
         status: "not_joined",
         currentStage: 1,
         startedAt: null,
+        techStartedAt: null,
+        techEndsAt: null,
         submittedAt: null,
         technicalScore: 0,
+        knowledgeScore: 0,
         stage1Score: 0,
         stage2Score: 0,
         stage3Score: 0,
@@ -1021,5 +1032,104 @@ describe("Candidate API routes lifecycle, device lock, 64KB sync, and grace wind
       false
     );
     expect(mockState.current!.participant!.trustScore).toBe(88);
+  });
+
+  it("supports 4-stage dual timers: grades Stage 0 into knowledgeScore, starts Stage 1-3 techEndsAt, and auto-advances past Stage 0 expiry", async () => {
+    const { materializeQuestionForServer } = await import("@/lib/trial/variants");
+    const joinRoute = await import("@/app/api/join/route");
+    const statusRoute = await import("@/app/api/arena/status/route");
+    const submitStageRoute = await import("@/app/api/arena/submit-stage/route");
+
+    const startedAt = new Date("2026-12-03T10:00:00.000Z");
+    const batchEndsAt = new Date("2026-12-03T10:35:00.000Z"); // 10m + 25m
+    mockState.current!.batch.knowledgeDurationSeconds = 600;
+    mockState.current!.batch.durationSeconds = 1500;
+    mockState.current!.batch.startedAt = startedAt;
+    mockState.current!.batch.endsAt = batchEndsAt;
+    mockState.current!.participant!.currentStage = 0;
+
+    expect(computeKnowledgeEndsAt(mockState.current!.batch)?.toISOString()).toBe(
+      "2026-12-03T10:10:00.000Z"
+    );
+
+    const joinRes = await joinRoute.POST(
+      new Request("http://localhost/api/join", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "10.6.0.1",
+        },
+        body: JSON.stringify({ token: rawToken }),
+      })
+    );
+    const cookie = extractCookieHeader(joinRes.headers.get("set-cookie"));
+
+    // During Stage 0 at 10:05, active timer is Knowledge deadline (10:10)
+    const statusS0 = await (
+      await statusRoute.GET(
+        new Request("http://localhost/api/arena/status", { headers: { cookie } })
+      )
+    ).json();
+    expect(statusS0.timerScope).toBe("knowledge");
+    expect(statusS0.endsAt).toBe("2026-12-03T10:10:00.000Z");
+
+    // Grade Stage 0 early at 10:05 -> knowledgeScore saved separately from technicalScore,
+    // currentStage advances 0 -> 1, and dedicated 25m technical timer runs until 10:30
+    const s0Questions = mockState.current!.questions.filter((q) => q.stage === 0);
+    const answers = s0Questions.map((q) => ({
+      questionId: q.id,
+      answerPayload: {
+        selectedOption: materializeQuestionForServer(
+          q,
+          mockState.current!.participant!.variantSeed
+        ).correctAnswer,
+      },
+    }));
+
+    const submitS0Res = await submitStageRoute.POST(
+      new Request("http://localhost/api/arena/submit-stage", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ stage: 0, answers }),
+      })
+    );
+    expect(submitS0Res.status).toBe(200);
+    const submitS0Json = await submitS0Res.json();
+    expect(submitS0Json.currentStage).toBe(1);
+    expect(submitS0Json.techEndsAt).toBe("2026-12-03T10:30:00.000Z");
+
+    expect(mockState.current!.participant!.knowledgeScore).toBe(100);
+    expect(mockState.current!.participant!.technicalScore).toBe(0);
+
+    const activeAfterS0 = resolveParticipantActiveTimer(
+      mockState.current!.participant!,
+      mockState.current!.batch
+    );
+    expect(activeAfterS0.timerScope).toBe("technical");
+    expect(activeAfterS0.activeEndsAt?.toISOString()).toBe(
+      "2026-12-03T10:30:00.000Z"
+    );
+
+    // Check computeTechnicalWindow clamps to batchEndsAt if submitted after 10:10
+    const lateWin = computeTechnicalWindow(
+      new Date("2026-12-03T10:12:00.000Z"),
+      mockState.current!.batch
+    );
+    expect(lateWin.techStartedAt.toISOString()).toBe("2026-12-03T10:10:00.000Z");
+    expect(lateWin.techEndsAt.toISOString()).toBe("2026-12-03T10:35:00.000Z");
+
+    // Verify auto-advance when Stage 0 candidate arrives past 10:10:15 grace window
+    mockState.current!.participant!.currentStage = 0;
+    mockState.current!.participant!.techStartedAt = null;
+    mockState.current!.participant!.techEndsAt = null;
+    vi.setSystemTime(new Date("2026-12-03T10:10:20.000Z"));
+    const statusAfterExpiry = await (
+      await statusRoute.GET(
+        new Request("http://localhost/api/arena/status", { headers: { cookie } })
+      )
+    ).json();
+    expect(statusAfterExpiry.participant.currentStage).toBe(1);
+    expect(statusAfterExpiry.timerScope).toBe("technical");
+    expect(statusAfterExpiry.endsAt).toBe("2026-12-03T10:35:00.000Z");
   });
 });

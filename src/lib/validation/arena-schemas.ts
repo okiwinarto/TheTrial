@@ -53,7 +53,7 @@ export const candidateAnswerInputSchema = z.object({
 });
 
 export const submitStageSchema = z.object({
-  stage: z.union([z.literal(1), z.literal(2)]),
+  stage: z.union([z.literal(0), z.literal(1), z.literal(2)]),
   answers: z.array(candidateAnswerInputSchema).max(50).optional().default([]),
 });
 

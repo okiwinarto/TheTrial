@@ -108,9 +108,16 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
+    const effectiveDeadline =
+      participant.techEndsAt && batch.endsAt
+        ? participant.techEndsAt.getTime() < batch.endsAt.getTime()
+          ? participant.techEndsAt
+          : batch.endsAt
+        : (participant.techEndsAt ?? batch.endsAt);
+
     if (
       (batch.status === "ended" && !batch.endsAt) ||
-      (batch.endsAt && !isWithinSubmitGraceWindow(batch.endsAt, now))
+      (effectiveDeadline && !isWithinSubmitGraceWindow(effectiveDeadline, now))
     ) {
       return jsonNoStore(
         { error: "Submission grace window has expired" },
@@ -118,8 +125,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const effectiveSubmittedAt = batch.endsAt
-      ? capSubmittedAt(batch.endsAt, now)
+    const effectiveSubmittedAt = effectiveDeadline
+      ? capSubmittedAt(effectiveDeadline, now)
       : now;
 
     const activeQuestions = await db
@@ -157,6 +164,7 @@ export async function POST(request: Request) {
         status: "submitted",
         startedAt: participant.startedAt ?? now,
         submittedAt: effectiveSubmittedAt,
+        knowledgeScore: breakdown.knowledgeScore,
         stage1Score: breakdown.stage1Score,
         stage2Score: breakdown.stage2Score,
         stage3Score: breakdown.stage3Score,

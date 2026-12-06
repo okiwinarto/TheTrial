@@ -45,6 +45,7 @@ interface LiveBatch {
   title: string;
   subtitle: string;
   durationSeconds: number;
+  knowledgeDurationSeconds?: number;
   status: BatchStatus;
   startedAt: string | null;
   endsAt: string | null;
@@ -62,6 +63,7 @@ interface LiveKpis {
   flaggedCount: number;
   disqualifiedCount: number;
   stageCounts: {
+    stage0?: number;
     stage1: number;
     stage2: number;
     stage3: number;
@@ -76,6 +78,7 @@ interface LiveParticipant {
   status: ParticipantStatus;
   currentStage: number;
   technicalScore: number;
+  knowledgeScore?: number;
   trustScore: number;
   disqualifiedReason: string | null;
   startedAt: string | null;
@@ -111,6 +114,7 @@ type GridFilter =
   | "all"
   | "not_joined"
   | "lobby"
+  | "stage_0"
   | "stage_1"
   | "stage_2"
   | "stage_3"
@@ -382,6 +386,9 @@ export default function AdminBatchLivePage() {
         case "lobby":
           if (p.status !== "lobby") return false;
           break;
+        case "stage_0":
+          if (!(p.status === "in_progress" && p.currentStage === 0)) return false;
+          break;
         case "stage_1":
           if (!(p.status === "in_progress" && p.currentStage === 1)) return false;
           break;
@@ -409,6 +416,7 @@ export default function AdminBatchLivePage() {
   }, [snapshot?.participants, gridFilter, flaggedOnly, search]);
 
   const batch = snapshot?.batch;
+  const hasKnowledgeStage = (batch?.knowledgeDurationSeconds ?? 0) > 0;
   const kpis = snapshot?.kpis;
   const alerts = snapshot?.alerts ?? [];
 
@@ -457,8 +465,11 @@ export default function AdminBatchLivePage() {
                   )}
                 </div>
                 <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  {t("Durasi:", "Duration:")} {batch?.durationSeconds ?? 900}
-                  {t(" dtk", "s")} ·{" "}
+                  {t("Durasi:", "Duration:")}{" "}
+                  {hasKnowledgeStage
+                    ? `${Math.round((batch?.knowledgeDurationSeconds ?? 0) / 60)}m + ${Math.round((batch?.durationSeconds ?? 1500) / 60)}m`
+                    : `${batch?.durationSeconds ?? 900}${t(" dtk", "s")}`}{" "}
+                  ·{" "}
                   {batch?.startedAt
                     ? `${t("Mulai", "Started")} ${formatTimeShort(batch.startedAt)}`
                     : t("Belum dimulai", "Not started yet")}
@@ -605,7 +616,9 @@ export default function AdminBatchLivePage() {
               {
                 label: t("Sedang Mengerjakan", "In Progress"),
                 value: kpis.inProgress,
-                sub: `${t("T", "S")}1:${kpis.stageCounts.stage1} · ${t("T", "S")}2:${kpis.stageCounts.stage2} · ${t("T", "S")}3:${kpis.stageCounts.stage3}`,
+                sub: hasKnowledgeStage
+                  ? `B1:${kpis.stageCounts.stage0 ?? 0} · B2:${kpis.stageCounts.stage1} · B3:${kpis.stageCounts.stage2} · B4:${kpis.stageCounts.stage3}`
+                  : `${t("T", "S")}1:${kpis.stageCounts.stage1} · ${t("T", "S")}2:${kpis.stageCounts.stage2} · ${t("T", "S")}3:${kpis.stageCounts.stage3}`,
                 accent: "text-[var(--status-clean)]",
               },
               {
@@ -682,17 +695,28 @@ export default function AdminBatchLivePage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    ["all", t("Semua", "All")],
-                    ["not_joined", getParticipantStatusLabel("not_joined", locale)],
-                    ["lobby", getParticipantStatusLabel("lobby", locale)],
-                    ["stage_1", t("Tahap 1", "Stage 1")],
-                    ["stage_2", t("Tahap 2", "Stage 2")],
-                    ["stage_3", t("Tahap 3", "Stage 3")],
-                    ["submitted", getParticipantStatusLabel("submitted", locale)],
-                    ["frozen", getParticipantStatusLabel("frozen", locale)],
-                  ] as const
+                {(hasKnowledgeStage
+                  ? ([
+                      ["all", t("Semua", "All")],
+                      ["not_joined", getParticipantStatusLabel("not_joined", locale)],
+                      ["lobby", getParticipantStatusLabel("lobby", locale)],
+                      ["stage_0", t("Babak 1 (Wawasan)", "Stage 1 (Knowledge)")],
+                      ["stage_1", t("Babak 2", "Stage 2")],
+                      ["stage_2", t("Babak 3", "Stage 3")],
+                      ["stage_3", t("Babak 4", "Stage 4")],
+                      ["submitted", getParticipantStatusLabel("submitted", locale)],
+                      ["frozen", getParticipantStatusLabel("frozen", locale)],
+                    ] as const)
+                  : ([
+                      ["all", t("Semua", "All")],
+                      ["not_joined", getParticipantStatusLabel("not_joined", locale)],
+                      ["lobby", getParticipantStatusLabel("lobby", locale)],
+                      ["stage_1", t("Tahap 1", "Stage 1")],
+                      ["stage_2", t("Tahap 2", "Stage 2")],
+                      ["stage_3", t("Tahap 3", "Stage 3")],
+                      ["submitted", getParticipantStatusLabel("submitted", locale)],
+                      ["frozen", getParticipantStatusLabel("frozen", locale)],
+                    ] as const)
                 ).map(([key, label]) => (
                   <button
                     key={key}
@@ -756,7 +780,7 @@ export default function AdminBatchLivePage() {
                           className={`shrink-0 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${statusMeta.badgeClass}`}
                         >
                           {p.status === "in_progress"
-                            ? `${t("TAHAP", "STAGE")} ${p.currentStage}`
+                            ? `${t("BABAK", "STAGE")} ${hasKnowledgeStage ? p.currentStage + 1 : p.currentStage}`
                             : getParticipantStatusLabel(p.status, locale).toUpperCase()}
                         </span>
                       </div>
@@ -779,7 +803,9 @@ export default function AdminBatchLivePage() {
                             {t("peringatan:", "alerts:")} {p.violationCount}
                           </span>
                           <span>
-                            {t("poin:", "pts:")} {p.technicalScore.toFixed(1)}
+                            {hasKnowledgeStage
+                              ? `W:${(p.knowledgeScore ?? 0).toFixed(0)} · T:${p.technicalScore.toFixed(0)}`
+                              : `${t("poin:", "pts:")} ${p.technicalScore.toFixed(1)}`}
                           </span>
                         </div>
                       </div>

@@ -21,6 +21,7 @@ interface ArenaStatusResponse {
   title: string;
   subtitle: string;
   durationSeconds: number;
+  knowledgeDurationSeconds?: number;
   frozen: boolean;
   participant: {
     id: number;
@@ -171,7 +172,10 @@ export default function LobbyPage() {
     );
   }
 
-  const durationMinutes = Math.round((statusData?.durationSeconds ?? 900) / 60);
+  const techMinutes = Math.round((statusData?.durationSeconds ?? 1500) / 60);
+  const knowledgeSeconds = statusData?.knowledgeDurationSeconds ?? 0;
+  const hasKnowledgeStage = knowledgeSeconds > 0;
+  const knowledgeMinutes = Math.round(knowledgeSeconds / 60);
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
@@ -233,7 +237,9 @@ export default function LobbyPage() {
             <div className="flex items-center gap-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
               <Timer className="h-4 w-4 text-[var(--accent-focus)]" />
               <span>
-                {durationMinutes}:00 {t("UJIAN", "EXAM")}
+                {hasKnowledgeStage
+                  ? `${knowledgeMinutes}m + ${techMinutes}m ${t("UJIAN", "EXAM")}`
+                  : `${techMinutes}:00 ${t("UJIAN", "EXAM")}`}
               </span>
             </div>
           </div>
@@ -360,10 +366,15 @@ export default function LobbyPage() {
             </div>
             <ul className="list-disc pl-4 space-y-1">
               <li>
-                {t(
-                  "Babak terkunci satu arah (Babak 1 -> Babak 2 -> Babak 3).",
-                  "Stages lock monotonically (Stage 1 -> Stage 2 -> Stage 3)."
-                )}
+                {hasKnowledgeStage
+                  ? t(
+                      "Babak terkunci satu arah (Babak 1 Wawasan 10m -> Babak 2 Kanvas -> Babak 3 SQL -> Babak 4 Debug AI).",
+                      "Stages lock monotonically (Stage 1 Knowledge -> Stage 2 Canvas -> Stage 3 SQL -> Stage 4 AI Debug)."
+                    )
+                  : t(
+                      "Babak terkunci satu arah (Babak 1 -> Babak 2 -> Babak 3).",
+                      "Stages lock monotonically (Stage 1 -> Stage 2 -> Stage 3)."
+                    )}
               </li>
               <li>
                 {t(

@@ -44,9 +44,13 @@ describe("schema and seeded question bank", () => {
     expect(codeReplayChunks).toBeDefined();
     expect(rateLimits).toBeDefined();
 
-    // Pre-flight Ruling 1: double columns for fractional scores
+    // Pre-flight Ruling 1: double columns & additive 4-stage columns
+    expect(batches.knowledgeDurationSeconds).toBeDefined();
     expect(questions.points.columnType).toBe("MySqlDouble");
     expect(participants.technicalScore.columnType).toBe("MySqlDouble");
+    expect(participants.knowledgeScore.columnType).toBe("MySqlDouble");
+    expect(participants.techStartedAt).toBeDefined();
+    expect(participants.techEndsAt).toBeDefined();
     expect(participants.stage1Score.columnType).toBe("MySqlDouble");
     expect(participants.stage2Score.columnType).toBe("MySqlDouble");
     expect(participants.stage3Score.columnType).toBe("MySqlDouble");
@@ -58,20 +62,37 @@ describe("schema and seeded question bank", () => {
     expect(() => getDb()).toThrow(/DATABASE_URL/);
   });
 
-  it("seeds 12 questions (6 choices A-F) totaling 100 points by default, and preserves legacy 9-question preset", () => {
+  it("seeds 32 questions (20 Stage 0 Knowledge + 12 Technical, 6 choices A-F) by default, and preserves v2 & legacy presets", () => {
     const seeded = getDefaultBatchQuestions();
+    const s0 = seeded.filter((q) => q.stage === 0);
     const s1 = seeded.filter((q) => q.stage === 1);
     const s2 = seeded.filter((q) => q.stage === 2);
     const s3 = seeded.filter((q) => q.stage === 3);
 
-    expect(seeded).toHaveLength(12);
+    expect(seeded).toHaveLength(32);
+    expect(s0).toHaveLength(20);
     expect(s1).toHaveLength(7);
     expect(s2).toHaveLength(3);
     expect(s3).toHaveLength(2);
+    expect(s0.reduce((sum, q) => sum + q.points, 0)).toBe(100);
     expect(s1.reduce((sum, q) => sum + q.points, 0)).toBe(35);
     expect(s2.reduce((sum, q) => sum + q.points, 0)).toBe(30);
     expect(s3.reduce((sum, q) => sum + q.points, 0)).toBe(35);
-    expect(seeded.reduce((sum, q) => sum + q.points, 0)).toBe(100);
+    expect(
+      s0.every(
+        (q) =>
+          q.config.stage === 0 &&
+          q.config.language === "general" &&
+          q.config.options.length === 6 &&
+          Boolean(q.config.pillar)
+      )
+    ).toBe(true);
+    const pillars = new Set(
+      s0.map((q) => (q.config.stage === 0 ? q.config.pillar : ""))
+    );
+    expect(pillars).toEqual(
+      new Set(["environment", "tech_stack", "mobile", "safe_coding", "hospital_pdp"])
+    );
     expect(s1.some((q) => q.config.language === "php")).toBe(true);
     expect(s1.some((q) => q.config.language === "html-css")).toBe(true);
     expect(
@@ -86,6 +107,10 @@ describe("schema and seeded question bank", () => {
           q.config.defenseOptions.length === 6
       )
     ).toBe(true);
+
+    const v2 = getQuestionBankByPreset("intern_fullstack_ai_v2");
+    expect(v2).toHaveLength(12);
+    expect(v2.reduce((sum, q) => sum + q.points, 0)).toBe(100);
 
     const legacy = getQuestionBankByPreset("legacy_clinic_v1");
     expect(legacy).toHaveLength(9);

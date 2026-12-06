@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Code2, Database, ShieldCheck, Timer } from "lucide-react";
+import {
+  ArrowRight,
+  Briefcase,
+  Code2,
+  Database,
+  ShieldCheck,
+  Timer,
+} from "lucide-react";
 import { LanguageToggle } from "@/components/i18n/LanguageToggle";
 import { useLocale } from "@/components/i18n/LocaleProvider";
 
@@ -11,8 +18,20 @@ export default function HomePage() {
   const stages = [
     {
       code: t("BABAK 01", "STAGE 01"),
+      title: t("Wawasan Kerja & IT RS", "Workplace & Hospital IT"),
+      points: t("Skor 0–100 · 10m", "0–100 Score · 10m"),
+      summary: t(
+        "20 soal non-koding (6 opsi A–F) di Canvas berwatermark: environment/Git, tech stack & AI, mobile Flutter/RN, safe coding, serta RME & UU PDP.",
+        "20 non-coding scenarios (6 options A–F) on a watermarked Canvas: dev/staging workflow, tech stack & AI, Flutter/RN mobile, safe coding, and hospital EMR & PDP Law."
+      ),
+      icon: Briefcase,
+      accent:
+        "text-[var(--accent-focus)] border-[var(--accent-focus)]/30 bg-[var(--accent-focus)]/10",
+    },
+    {
+      code: t("BABAK 02", "STAGE 02"),
       title: t("Canvas Fullstack & Audit AI", "Fullstack Canvas & AI Review"),
-      points: t("35 poin", "35 pts"),
+      points: t("35 poin Teknis", "35 Tech pts"),
       summary: t(
         "7 soal cepat (6 opsi A–F) seputar PHP/JS, HTML/CSS, keamanan web, serta review bug & risiko kode hasil vibe coding.",
         "7 timed questions (6 options A–F) on PHP/JS, HTML/CSS, web security, and AI/vibe-coding bug & safety review."
@@ -22,9 +41,9 @@ export default function HomePage() {
         "text-[var(--accent-focus)] border-[var(--accent-focus)]/30 bg-[var(--accent-focus)]/10",
     },
     {
-      code: t("BABAK 02", "STAGE 02"),
+      code: t("BABAK 03", "STAGE 03"),
       title: t("Query SQL Klinik Langsung", "Live Clinic SQL"),
-      points: t("30 poin", "30 pts"),
+      points: t("30 poin Teknis", "30 Tech pts"),
       summary: t(
         "3 tugas query SQL praktis dari filter dasar hingga JOIN & agregasi yang dijalankan langsung di browser via SQLite WASM.",
         "3 practical SQL queries from basic filtering to JOINs & aggregations executed locally in-browser via SQLite WASM."
@@ -34,9 +53,9 @@ export default function HomePage() {
         "text-[var(--status-clean)] border-[var(--status-clean)]/30 bg-[var(--status-clean)]/10",
     },
     {
-      code: t("BABAK 03", "STAGE 03"),
+      code: t("BABAK 04", "STAGE 04"),
       title: t("Debug Kode AI & Code Defense", "AI Code Debug & Defense"),
-      points: t("35 poin", "35 pts"),
+      points: t("35 poin Teknis", "35 Tech pts"),
       summary: t(
         "2 perbaikan bug kode hasil AI di Web Worker terisolasi plus verifikasi pemahaman 45 detik (6 opsi A–F).",
         "2 fixes on AI-generated JavaScript bugs in an isolated Web Worker plus 45-second Code Defense (6 options A–F)."
@@ -88,8 +107,8 @@ export default function HomePage() {
             <Timer className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
             <span>
               {t(
-                "SESI OTORITATIF · KUNCI BABAK SATU ARAH · 100 POIN",
-                "AUTHORITATIVE SESSION · ONE-WAY STAGE LOCK · 100 PTS"
+                "SESI OTORITATIF · KUNCI BABAK SATU ARAH · 4 BABAK (10m + 25m)",
+                "AUTHORITATIVE SESSION · ONE-WAY STAGE LOCK · 4 STAGES (10m + 25m)"
               )}
             </span>
           </div>
@@ -103,8 +122,8 @@ export default function HomePage() {
 
           <p className="max-w-2xl text-base leading-relaxed text-[var(--text-secondary)]">
             {t(
-              "Peserta masuk memakai token akses unik 1 perangkat, cek kesiapan di Lobby, lalu mengerjakan 3 babak berurutan—dengan eksekusi SQL dan pengujian JavaScript langsung di browser.",
-              "Candidates enter with a single-use access token, verify readiness in the Lobby, and progress sequentially through three timed stages—running SQL and JavaScript checks directly in the browser."
+              "Peserta masuk memakai token akses unik 1 perangkat, cek kesiapan di Lobby, lalu mengerjakan 4 babak berurutan—dimulai dari Wawasan Kerja & IT Rumah Sakit (RME/UU PDP) hingga praktik SQL dan debugging JavaScript langsung di browser.",
+              "Candidates enter with a single-use access token, verify readiness in the Lobby, and progress sequentially through four timed stages—from Workplace & Hospital IT (EMR/PDP Law) to live browser SQL and JavaScript debugging."
             )}
           </p>
 
@@ -125,7 +144,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="mt-12 grid gap-4 md:grid-cols-3">
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {stages.map((stage) => {
             const Icon = stage.icon;
             return (

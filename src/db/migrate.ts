@@ -7,6 +7,7 @@ const DDL_STATEMENTS: readonly string[] = [
     title VARCHAR(200) NOT NULL,
     subtitle VARCHAR(300) NOT NULL DEFAULT '',
     duration_seconds INT NOT NULL DEFAULT 900,
+    knowledge_duration_seconds INT NOT NULL DEFAULT 0,
     status ENUM('draft', 'lobby', 'running', 'ended') NOT NULL DEFAULT 'draft',
     started_at DATETIME(3) NULL,
     ends_at DATETIME(3) NULL,
@@ -27,8 +28,11 @@ const DDL_STATEMENTS: readonly string[] = [
     status ENUM('not_joined', 'lobby', 'in_progress', 'submitted', 'frozen') NOT NULL DEFAULT 'not_joined',
     current_stage INT NOT NULL DEFAULT 1,
     started_at DATETIME(3) NULL,
+    tech_started_at DATETIME(3) NULL,
+    tech_ends_at DATETIME(3) NULL,
     submitted_at DATETIME(3) NULL,
     technical_score DOUBLE NOT NULL DEFAULT 0,
+    knowledge_score DOUBLE NOT NULL DEFAULT 0,
     stage1_score DOUBLE NOT NULL DEFAULT 0,
     stage2_score DOUBLE NOT NULL DEFAULT 0,
     stage3_score DOUBLE NOT NULL DEFAULT 0,
@@ -112,10 +116,61 @@ const DDL_STATEMENTS: readonly string[] = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
+interface AdditiveColumnSpec {
+  tableName: string;
+  columnName: string;
+  columnDdl: string;
+}
+
+const ADDITIVE_COLUMNS: readonly AdditiveColumnSpec[] = [
+  {
+    tableName: "batches",
+    columnName: "knowledge_duration_seconds",
+    columnDdl: "INT NOT NULL DEFAULT 0 AFTER duration_seconds",
+  },
+  {
+    tableName: "participants",
+    columnName: "knowledge_score",
+    columnDdl: "DOUBLE NOT NULL DEFAULT 0 AFTER technical_score",
+  },
+  {
+    tableName: "participants",
+    columnName: "tech_started_at",
+    columnDdl: "DATETIME(3) NULL AFTER started_at",
+  },
+  {
+    tableName: "participants",
+    columnName: "tech_ends_at",
+    columnDdl: "DATETIME(3) NULL AFTER tech_started_at",
+  },
+];
+
+async function ensureColumnExists(
+  pool: ReturnType<typeof getPool>,
+  spec: AdditiveColumnSpec
+): Promise<void> {
+  const [rows] = await pool.query(
+    `SELECT COUNT(*) AS cnt
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = ?
+       AND COLUMN_NAME = ?`,
+    [spec.tableName, spec.columnName]
+  );
+  const firstRow = Array.isArray(rows) ? (rows[0] as { cnt?: number | string }) : undefined;
+  const count = Number(firstRow?.cnt ?? 0);
+  if (count === 0) {
+    await pool.query(
+      `ALTER TABLE \`${spec.tableName}\` ADD COLUMN \`${spec.columnName}\` ${spec.columnDdl}`
+    );
+  }
+}
+
 let readyPromise: Promise<void> | null = null;
 
 /**
- * Idempotently creates all required MySQL tables and indexes if they do not exist.
+ * Idempotently creates all required MySQL tables and indexes if they do not exist,
+ * and applies non-destructive additive column migrations for existing databases.
  */
 export async function ensureDatabaseReady(): Promise<void> {
   if (!readyPromise) {
@@ -123,6 +178,9 @@ export async function ensureDatabaseReady(): Promise<void> {
       const pool = getPool();
       for (const ddl of DDL_STATEMENTS) {
         await pool.query(ddl);
+      }
+      for (const spec of ADDITIVE_COLUMNS) {
+        await ensureColumnExists(pool, spec);
       }
     })().catch((err) => {
       readyPromise = null;

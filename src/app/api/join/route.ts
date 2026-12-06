@@ -168,6 +168,7 @@ export async function POST(request: Request) {
         subtitle: batch.subtitle,
         status: batch.status,
         durationSeconds: batch.durationSeconds,
+        knowledgeDurationSeconds: batch.knowledgeDurationSeconds,
         startedAt: batch.startedAt?.toISOString() ?? null,
         endsAt: batch.endsAt?.toISOString() ?? null,
       },

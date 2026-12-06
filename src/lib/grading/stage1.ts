@@ -14,7 +14,7 @@ export function gradeStage1Answer(
   selectedOption: string
 ): Stage1GradeResult {
   if (
-    spec.stage !== 1 ||
+    (spec.stage !== 0 && spec.stage !== 1) ||
     !spec.correctAnswer ||
     typeof selectedOption !== "string"
   ) {

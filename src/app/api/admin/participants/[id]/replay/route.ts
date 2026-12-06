@@ -53,6 +53,7 @@ export async function GET(_request: Request, context: RouteContext) {
         startedAt: participants.startedAt,
         submittedAt: participants.submittedAt,
         technicalScore: participants.technicalScore,
+        knowledgeScore: participants.knowledgeScore,
         stage1Score: participants.stage1Score,
         stage2Score: participants.stage2Score,
         stage3Score: participants.stage3Score,

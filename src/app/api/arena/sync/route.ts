@@ -13,6 +13,7 @@ import {
   isWithinSubmitGraceWindow,
   readLimitedSyncJson,
   requireActiveParticipant,
+  resolveParticipantActiveTimer,
   toDateOrNull,
   toIsoOrNull,
 } from "@/lib/arena/participant-guard";
@@ -55,7 +56,11 @@ export async function POST(request: Request) {
       return jsonNoStore({ error: "Batch not found" }, { status: 404 });
     }
 
-    const endsAtIso = toIsoOrNull(batchSnapshot.endsAt);
+    const { activeEndsAt } = resolveParticipantActiveTimer(
+      participant,
+      batchSnapshot
+    );
+    const endsAtIso = toIsoOrNull(activeEndsAt);
 
     if (participant.status === "frozen") {
       return jsonNoStore(
@@ -97,10 +102,12 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    const endsAt = toDateOrNull(batchSnapshot.endsAt);
+    const batchEndsAt = toDateOrNull(batchSnapshot.endsAt);
+    const hardDeadline =
+      participant.currentStage === 0 ? batchEndsAt : (activeEndsAt ?? batchEndsAt);
     if (
-      (batchSnapshot.status === "ended" && !endsAt) ||
-      (endsAt && !isWithinSubmitGraceWindow(endsAt, now))
+      (batchSnapshot.status === "ended" && !hardDeadline) ||
+      (hardDeadline && !isWithinSubmitGraceWindow(hardDeadline, now))
     ) {
       return jsonNoStore(
         {
@@ -125,7 +132,13 @@ export async function POST(request: Request) {
 
     const questionById = new Map(batchQuestions.map((q) => [q.id, q]));
 
+    const allowStageDraftWrite =
+      !activeEndsAt || isWithinSubmitGraceWindow(activeEndsAt, now);
+
     for (const draft of parsed.data.drafts) {
+      if (!allowStageDraftWrite) {
+        continue;
+      }
       const q = questionById.get(draft.questionId);
       if (!q || !q.isActive || q.stage !== participant.currentStage) {
         continue;

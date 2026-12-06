@@ -1,5 +1,11 @@
-export type QuestionLanguage = "javascript" | "php" | "html-css" | "sql";
-export type QuestionType = "mc_bug_spot" | "sql_query" | "js_debug_defense";
+import { getInternKnowledgeQuestions } from "./knowledge-questions";
+
+export type QuestionLanguage = "javascript" | "php" | "html-css" | "sql" | "general";
+export type QuestionType =
+  | "knowledge_mc"
+  | "mc_bug_spot"
+  | "sql_query"
+  | "js_debug_defense";
 export type ChoiceId = "A" | "B" | "C" | "D" | "E" | "F";
 export const ALL_CHOICE_IDS: readonly ChoiceId[] = ["A", "B", "C", "D", "E", "F"];
 
@@ -14,14 +20,18 @@ export function isChoiceId(value: unknown): value is ChoiceId {
   );
 }
 
-export type QuestionBankPresetId = "intern_fullstack_ai_v2" | "legacy_clinic_v1";
+export type QuestionBankPresetId =
+  | "intern_4stage_rs_v3"
+  | "intern_fullstack_ai_v2"
+  | "legacy_clinic_v1";
 export const DEFAULT_QUESTION_BANK_PRESET: QuestionBankPresetId =
-  "intern_fullstack_ai_v2";
+  "intern_4stage_rs_v3";
 
 export interface QuestionBankPresetMeta {
   id: QuestionBankPresetId;
   questionCount: number;
   optionCount: number;
+  defaultKnowledgeDurationSeconds: number;
   defaultDurationSeconds: number;
   labelId: string;
   labelEn: string;
@@ -31,14 +41,30 @@ export interface QuestionBankPresetMeta {
 
 export const QUESTION_BANK_PRESETS: readonly QuestionBankPresetMeta[] = [
   {
+    id: "intern_4stage_rs_v3",
+    questionCount: 32,
+    optionCount: 6,
+    defaultKnowledgeDurationSeconds: 600,
+    defaultDurationSeconds: 1500,
+    labelId:
+      "Seleksi Magang 4 Babak — Wawasan Kerja & IT RS + Fullstack AI (32 Soal · 10m + 25m — Default)",
+    labelEn:
+      "4-Stage Intern Screening — Workplace & Hospital IT + Fullstack AI (32 Q · 10m + 25m — Default)",
+    summaryId:
+      "Babak 1: 20 Wawasan Kerja & RME/UU PDP (Skor Wawasan 100p) · Babak 2–4: 12 Teknis Fullstack, SQL, Debug AI (Skor Teknis 100p)",
+    summaryEn:
+      "Stage 1: 20 Workplace & Hospital PDP (100p) · Stages 2–4: 12 Technical Fullstack, SQL, AI Debug (100p)",
+  },
+  {
     id: "intern_fullstack_ai_v2",
     questionCount: 12,
     optionCount: 6,
+    defaultKnowledgeDurationSeconds: 0,
     defaultDurationSeconds: 1500,
     labelId:
-      "Bank Soal Magang Fullstack & AI (12 Soal · 6 Opsi A–F · 25 Menit — Default)",
+      "Bank Soal Magang Fullstack & AI 3 Babak (12 Soal · 6 Opsi A–F · 25 Menit)",
     labelEn:
-      "Intern Fullstack & AI Question Bank (12 Questions · 6 Options A–F · 25m — Default)",
+      "3-Stage Intern Fullstack & AI Question Bank (12 Questions · 6 Options A–F · 25m)",
     summaryId: "7 PG Kanvas (35p) · 3 SQL Klinik (30p) · 2 Debug AI + Defense (35p)",
     summaryEn: "7 Canvas MC (35p) · 3 Clinic SQL (30p) · 2 AI Debug + Defense (35p)",
   },
@@ -46,9 +72,10 @@ export const QUESTION_BANK_PRESETS: readonly QuestionBankPresetMeta[] = [
     id: "legacy_clinic_v1",
     questionCount: 9,
     optionCount: 4,
+    defaultKnowledgeDurationSeconds: 0,
     defaultDurationSeconds: 900,
-    labelId: "Bank Soal Klinik Lama (9 Soal · 4 Opsi A–D · 15 Menit)",
-    labelEn: "Legacy Clinic Bank (9 Questions · 4 Options A–D · 15m)",
+    labelId: "Bank Soal Klinik Lama 3 Babak (9 Soal · 4 Opsi A–D · 15 Menit)",
+    labelEn: "Legacy 3-Stage Clinic Bank (9 Questions · 4 Options A–D · 15m)",
     summaryId: "5 PG Kanvas (25p) · 2 SQL Klinik (35p) · 2 Debug JS + Defense (40p)",
     summaryEn: "5 Canvas MC (25p) · 2 Clinic SQL (35p) · 2 JS Debug + Defense (40p)",
   },
@@ -62,6 +89,15 @@ export interface QuestionOptionTemplate {
 export interface Stage1Variant {
   params: Record<string, string | number>;
   answerOption: ChoiceId;
+}
+
+export interface Stage0QuestionConfig {
+  stage: 0;
+  language: "general";
+  pillar?: string;
+  options: QuestionOptionTemplate[];
+  variantPool: Stage1Variant[];
+  defenseQuestion?: never;
 }
 
 export interface Stage1QuestionConfig {
@@ -119,12 +155,13 @@ export interface Stage3QuestionConfig {
 }
 
 export type QuestionConfig =
+  | Stage0QuestionConfig
   | Stage1QuestionConfig
   | Stage2QuestionConfig
   | Stage3QuestionConfig;
 
 export interface SeedQuestionInput {
-  stage: 1 | 2 | 3;
+  stage: 0 | 1 | 2 | 3;
   orderIndex: number;
   type: QuestionType;
   title: string;
@@ -2159,7 +2196,15 @@ export function getInternFullstackAiQuestions(): SeedQuestionInput[] {
 }
 
 /**
- * Returns a seeded question bank by preset ID (`intern_fullstack_ai_v2` by default).
+ * Returns the 4-stage IT Programmer Intern bank combining 20 workplace & Hospital RME/UU PDP
+ * knowledge questions (Stage 0) with the 12-question Fullstack & AI technical bank (Stages 1-3).
+ */
+export function getIntern4StageRsQuestions(): SeedQuestionInput[] {
+  return [...getInternKnowledgeQuestions(), ...getInternFullstackAiQuestions()];
+}
+
+/**
+ * Returns a seeded question bank by preset ID (`intern_4stage_rs_v3` by default).
  */
 export function getQuestionBankByPreset(
   preset: QuestionBankPresetId = DEFAULT_QUESTION_BANK_PRESET
@@ -2167,11 +2212,14 @@ export function getQuestionBankByPreset(
   if (preset === "legacy_clinic_v1") {
     return getLegacyClinicBatchQuestions();
   }
-  return getInternFullstackAiQuestions();
+  if (preset === "intern_fullstack_ai_v2") {
+    return getInternFullstackAiQuestions();
+  }
+  return getIntern4StageRsQuestions();
 }
 
 /**
- * Returns the active default seeded question bank (12-question IT Intern Fullstack & AI bank).
+ * Returns the active default seeded question bank (4-stage 32-question Workplace + Fullstack & AI bank).
  */
 export function getDefaultBatchQuestions(): SeedQuestionInput[] {
   return getQuestionBankByPreset(DEFAULT_QUESTION_BANK_PRESET);

@@ -42,6 +42,7 @@ export async function GET(request: Request, context: RouteContext) {
         title: batches.title,
         subtitle: batches.subtitle,
         status: batches.status,
+        knowledgeDurationSeconds: batches.knowledgeDurationSeconds,
       })
       .from(batches)
       .where(eq(batches.id, batchId))
@@ -61,6 +62,7 @@ export async function GET(request: Request, context: RouteContext) {
         status: participants.status,
         currentStage: participants.currentStage,
         technicalScore: participants.technicalScore,
+        knowledgeScore: participants.knowledgeScore,
         trustScore: participants.trustScore,
         disqualifiedReason: participants.disqualifiedReason,
         startedAt: participants.startedAt,
@@ -74,17 +76,42 @@ export async function GET(request: Request, context: RouteContext) {
 
     const format = new URL(request.url).searchParams.get("format");
     if (format === "csv") {
+      const hasKnowledge = (batch.knowledgeDurationSeconds ?? 0) > 0;
       const csv = serializeSafeCsv(
-        ["Name", "Email", "Affiliation", "Token", "Status", "TrustScore", "TechnicalScore"],
-        rows.map((p) => [
-          p.name,
-          p.email,
-          p.affiliation,
-          p.tokenCode,
-          p.status,
-          p.trustScore,
-          p.technicalScore,
-        ])
+        hasKnowledge
+          ? [
+              "Name",
+              "Email",
+              "Affiliation",
+              "Token",
+              "Status",
+              "TrustScore",
+              "KnowledgeScore",
+              "TechnicalScore",
+            ]
+          : ["Name", "Email", "Affiliation", "Token", "Status", "TrustScore", "TechnicalScore"],
+        rows.map((p) =>
+          hasKnowledge
+            ? [
+                p.name,
+                p.email,
+                p.affiliation,
+                p.tokenCode,
+                p.status,
+                p.trustScore,
+                p.knowledgeScore,
+                p.technicalScore,
+              ]
+            : [
+                p.name,
+                p.email,
+                p.affiliation,
+                p.tokenCode,
+                p.status,
+                p.trustScore,
+                p.technicalScore,
+              ]
+        )
       );
       return textNoStore(csv, "text/csv; charset=utf-8", {
         "Content-Disposition": `attachment; filename="batch-${batchId}-participants.csv"`,
@@ -123,7 +150,10 @@ export async function POST(request: Request, context: RouteContext) {
     const db = getDb();
 
     const [batch] = await db
-      .select({ id: batches.id })
+      .select({
+        id: batches.id,
+        knowledgeDurationSeconds: batches.knowledgeDurationSeconds,
+      })
       .from(batches)
       .where(eq(batches.id, batchId))
       .limit(1);
@@ -131,6 +161,8 @@ export async function POST(request: Request, context: RouteContext) {
     if (!batch) {
       return jsonNoStore({ error: "Batch not found" }, { status: 404 });
     }
+
+    const initialStage = (batch.knowledgeDurationSeconds ?? 0) > 0 ? 0 : 1;
 
     const skipped: Array<{ line: number; reason: string }> = [];
     const candidateMap = new Map<string, { name: string; email: string; affiliation: string; line: number }>();
@@ -207,6 +239,7 @@ export async function POST(request: Request, context: RouteContext) {
         affiliation: row.affiliation,
         tokenCode,
         tokenHash,
+        currentStage: initialStage,
         variantSeed: crypto.randomInt(1, 2_147_483_647),
       };
     });

@@ -22,6 +22,9 @@ export const batches = mysqlTable(
     title: varchar("title", { length: 200 }).notNull(),
     subtitle: varchar("subtitle", { length: 300 }).notNull().default(""),
     durationSeconds: int("duration_seconds").notNull().default(900),
+    knowledgeDurationSeconds: int("knowledge_duration_seconds")
+      .notNull()
+      .default(0),
     status: mysqlEnum("status", ["draft", "lobby", "running", "ended"])
       .notNull()
       .default("draft"),
@@ -59,8 +62,11 @@ export const participants = mysqlTable(
       .default("not_joined"),
     currentStage: int("current_stage").notNull().default(1),
     startedAt: datetime("started_at", { mode: "date", fsp: 3 }),
+    techStartedAt: datetime("tech_started_at", { mode: "date", fsp: 3 }),
+    techEndsAt: datetime("tech_ends_at", { mode: "date", fsp: 3 }),
     submittedAt: datetime("submitted_at", { mode: "date", fsp: 3 }),
     technicalScore: double("technical_score").notNull().default(0),
+    knowledgeScore: double("knowledge_score").notNull().default(0),
     stage1Score: double("stage1_score").notNull().default(0),
     stage2Score: double("stage2_score").notNull().default(0),
     stage3Score: double("stage3_score").notNull().default(0),

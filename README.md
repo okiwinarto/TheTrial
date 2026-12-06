@@ -1,14 +1,15 @@
-# The Trial (`v1.2.1`)
+# The Trial (`v1.3.0`)
 
-An anti-AI technical screening platform for IT programmer interns in **Bahasa Indonesia (default) + live `ID / EN` toggle**, designed for up to 100 concurrent participants on Hostinger Node.js (`standalone`) and local MySQL (`127.0.0.1:3306`).
+An anti-AI technical & workplace screening platform for IT programmer interns in **Bahasa Indonesia (default) + live `ID / EN` toggle**, designed for up to 100 concurrent participants on Hostinger Node.js (`standalone`) and local MySQL (`127.0.0.1:3306`).
 
-## Format (100 Points Total — Default 12-Question Intern Fullstack & AI Bank, 25m / `1500s`)
+## Format (4-Stage Default Preset `intern_4stage_rs_v3` — 32 Questions · `10m + 25m`)
 
-1. **Stage 1 — Fullstack Canvas & AI Review (`35 pts`)**: 7 timed questions with **6 choices (`A–F`)** covering PHP/JS bugs, HTML/CSS layout, web security (SQLi, `NEXT_PUBLIC_` key leaks), and Vibe Coding / AI output auditing rendered in an anti-copy DOM canvas with canary traps.
-2. **Stage 2 — Live Clinic SQL (`30 pts`)**: 3 progressive operational SQL queries (`10 pts` each) executed in-browser using `sql.js` (SQLite WASM) against a seeded clinic dataset (`patients`, `doctors`, `visits`, `diagnoses`).
-3. **Stage 3 — AI Code Debugging & Defense (`35 pts`)**: 2 pure-logic JavaScript bug-fix tasks on AI-generated code run inside an isolated browser Web Worker (`1500ms` timeout), each paired with a 45-second text-only Rapid Code Defense prompt (**6 choices `A–F`**).
+1. **Stage 1 (`stage=0`) — Workplace & Hospital IT Knowledge (`0–100` Knowledge Score · `10m` dedicated timer)**: 20 beginner-friendly scenarios (6 choices `A–F`) on a subtle watermarked anti-copy Canvas covering Environment & Git workflow, Tech Stack & AI awareness, Mobile App Dev (Flutter/Dart & React Native), Safe Coding, and Hospital EMR (`RME`) + `UU PDP` (No. 27/2022).
+2. **Stage 2 (`stage=1`) — Fullstack Canvas & AI Review (`35` Tech pts · `25m` shared technical timer)**: 7 timed questions (`A–F`) on PHP/JS bugs, HTML/CSS layout, web security, and Vibe Coding auditing.
+3. **Stage 3 (`stage=2`) — Live Clinic SQL (`30` Tech pts)**: 3 progressive operational SQL queries executed in-browser using `sql.js` (SQLite WASM).
+4. **Stage 4 (`stage=3`) — AI Code Debugging & Defense (`35` Tech pts)**: 2 pure-logic JavaScript bug-fix tasks run in an isolated Web Worker (`1500ms` timeout), each paired with a 45-second text-only Rapid Code Defense (`A–F`).
 
-> The Proctor **Buat Batch** console also preserves the legacy 9-question bank (`legacy_clinic_v1`, 4 choices `A–D`, `900s`) and batch cloning as selectable presets.
+> Proctor Leaderboard ranks 4-stage batches by **Final Score = `70% Technical + 30% Knowledge`** while displaying Knowledge Score, Technical Score, and Trust Score columns side by side. Legacy 3-stage presets (`intern_fullstack_ai_v2` 12 Q and `legacy_clinic_v1` 9 Q) remain selectable in `/admin`.
 
 ## Stack
 
