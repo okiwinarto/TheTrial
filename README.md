@@ -1,4 +1,4 @@
-# The Trial (`v1.3.0`)
+# The Trial (`v1.3.1`)
 
 An anti-AI technical & workplace screening platform for IT programmer interns in **Bahasa Indonesia (default) + live `ID / EN` toggle**, designed for up to 100 concurrent participants on Hostinger Node.js (`standalone`) and local MySQL (`127.0.0.1:3306`).
 
@@ -9,7 +9,7 @@ An anti-AI technical & workplace screening platform for IT programmer interns in
 3. **Stage 3 (`stage=2`) — Live Clinic SQL (`30` Tech pts)**: 3 progressive operational SQL queries executed in-browser using `sql.js` (SQLite WASM).
 4. **Stage 4 (`stage=3`) — AI Code Debugging & Defense (`35` Tech pts)**: 2 pure-logic JavaScript bug-fix tasks run in an isolated Web Worker (`1500ms` timeout), each paired with a 45-second text-only Rapid Code Defense (`A–F`).
 
-> Proctor Leaderboard ranks 4-stage batches by **Final Score = `70% Technical + 30% Knowledge`** while displaying Knowledge Score, Technical Score, and Trust Score columns side by side. Legacy 3-stage presets (`intern_fullstack_ai_v2` 12 Q and `legacy_clinic_v1` 9 Q) remain selectable in `/admin`.
+> Proctor Leaderboard ranks 4-stage batches by **Final Score = `70% Technical + 30% Knowledge`** while displaying Knowledge Score, Technical Score, and Trust Score columns side by side. Candidates must also finish watching the mandatory anti-skip briefing video (`https://youtu.be/dggvq98zu7Y`) on `/join` before entering their token. Legacy 3-stage presets (`intern_fullstack_ai_v2` 12 Q and `legacy_clinic_v1` 9 Q) remain selectable in `/admin`.
 
 ## Stack
 

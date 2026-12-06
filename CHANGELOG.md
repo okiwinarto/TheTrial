@@ -2,6 +2,14 @@
 
 All notable changes to **The Trial** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-06
+
+### Added
+- **Mandatory Anti-Skip Briefing Video Gate on `/join` (`src/lib/briefing.ts`, `src/components/join/BriefingVideoGate.tsx`, `src/app/join/page.tsx`):**
+  - Embeds the official briefing & walkthrough video (`https://youtu.be/dggvq98zu7Y`) via YouTube IFrame Player API directly above the candidate access token form.
+  - Locks `#candidate-token` and form submission until the video is watched sequentially to completion (clamping forward skips beyond `+2.5s`, capping playback speed at `1.25x`, and persisting completion in `localStorage` under `thetrial_briefing_completed_dggvq98zu7Y` with an optional "Watch Again" toggle).
+  - Unit tests in `tests/unit/briefing-gate.test.ts` and `/join` lock/unlock E2E assertions in `tests/e2e/full-trial-flow.spec.ts`.
+
 ## [1.3.0] - 2026-12-06
 
 ### Added

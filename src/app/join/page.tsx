@@ -1,17 +1,23 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
   KeyRound,
+  Lock,
   MonitorCheck,
+  PlayCircle,
   ShieldCheck,
+  Video,
 } from "lucide-react";
 import { LanguageToggle } from "@/components/i18n/LanguageToggle";
 import { useLocale } from "@/components/i18n/LocaleProvider";
+import { BriefingVideoGate } from "@/components/join/BriefingVideoGate";
+import { BRIEFING_EMBED_URL, readBriefingCompleted } from "@/lib/briefing";
 
 interface JoinSuccessPayload {
   participant: {
@@ -40,12 +46,36 @@ function JoinForm() {
   const [token, setToken] = useState(
     () => searchParams.get("token")?.trim().toUpperCase() ?? ""
   );
+  const [briefingHydrated, setBriefingHydrated] = useState(false);
+  const [briefingCompleted, setBriefingCompleted] = useState(false);
+  const [rewatchOpen, setRewatchOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorReason, setErrorReason] = useState<string | null>(null);
 
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      if (readBriefingCompleted()) {
+        setBriefingCompleted(true);
+      }
+      setBriefingHydrated(true);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!briefingCompleted) {
+      setErrorMsg(
+        t(
+          "Tonton video briefing hingga selesai terlebih dahulu sebelum memasukkan token.",
+          "Please watch the briefing video completely before entering your token."
+        )
+      );
+      setErrorReason(null);
+      return;
+    }
+
     const trimmed = token.trim();
     if (trimmed.length < 4) {
       setErrorMsg(
@@ -124,21 +154,122 @@ function JoinForm() {
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-6 py-12">
-        <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--accent-focus)]">
-              <KeyRound className="h-3 w-3" />
-              <span>{t("TOKEN AKSES 1 PERANGKAT", "SINGLE-DEVICE ACCESS TOKEN")}</span>
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-6 py-10 space-y-5">
+        {/* Step 1: Mandatory Briefing Video */}
+        <section className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
+          {!briefingHydrated ? (
+            <div className="py-8 text-center font-mono text-xs text-[var(--text-secondary)]">
+              {t("Memeriksa status briefing...", "Checking briefing status...")}
             </div>
-            <h1 className="text-xl font-semibold text-[var(--text-primary)]">
-              {t("Masuk Ruang Tunggu Ujian", "Enter Examination Lobby")}
-            </h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              {t(
-                "Masukkan token akses pribadi dari Proctor. Setelah dipakai, sesi terkunci ke browser ini hingga ujian selesai atau di-reset.",
-                "Enter the personal access token provided by your Proctor. Once claimed, your session is bound to this browser until submitted or reset."
+          ) : briefingCompleted ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-[var(--status-clean)]">
+                  <CheckCircle2 className="h-5 w-5 shrink-0" />
+                  <div>
+                    <div className="font-mono text-[11px] uppercase tracking-wider">
+                      {t("LANGKAH 1 SELESAI", "STEP 1 COMPLETE")}
+                    </div>
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                      {t(
+                        "Video Briefing Selesai Ditonton · Akses Token Terbuka",
+                        "Briefing Video Completed · Token Entry Unlocked"
+                      )}
+                    </h2>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setRewatchOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <PlayCircle className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
+                  {rewatchOpen
+                    ? t("Sembunyikan Video", "Hide Video")
+                    : t("Tonton Ulang", "Watch Again")}
+                </button>
+              </div>
+
+              {rewatchOpen && (
+                <div className="aspect-video w-full overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[#090B0E]">
+                  <iframe
+                    src={BRIEFING_EMBED_URL}
+                    title="Briefing Video The Trial"
+                    className="h-full w-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                </div>
               )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-1.5 rounded border border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 px-2.5 py-0.5 font-mono text-[11px] text-[var(--status-warn)]">
+                  <Video className="h-3 w-3" />
+                  <span>
+                    {t("LANGKAH 1 · WAJIB SEBELUM MASUK", "STEP 1 · MANDATORY BEFORE ENTRY")}
+                  </span>
+                </div>
+                <h1 className="text-xl font-semibold text-[var(--text-primary)]">
+                  {t(
+                    "Tonton Video Briefing & Penjelasan The Trial",
+                    "Watch The Trial Briefing & Walkthrough Video"
+                  )}
+                </h1>
+                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                  {t(
+                    "Sebelum mengisi token peserta, tonton penjelasan sistem seleksi The Trial berikut secara penuh dan berurutan (tidak dapat dilompati). Kolom token otomatis terbuka setelah video selesai.",
+                    "Before entering your candidate token, watch the walkthrough video below completely and sequentially (seeking ahead is disabled). Token entry unlocks automatically once finished."
+                  )}
+                </p>
+              </div>
+
+              <BriefingVideoGate
+                onCompleted={() => {
+                  setBriefingCompleted(true);
+                  setErrorMsg(null);
+                }}
+              />
+            </div>
+          )}
+        </section>
+
+        {/* Step 2: Token Entry Form (Locked until briefing completes) */}
+        <section
+          className={`rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-6 transition-opacity ${
+            briefingCompleted ? "opacity-100" : "opacity-65"
+          }`}
+        >
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--accent-focus)]">
+                <KeyRound className="h-3 w-3" />
+                <span>{t("LANGKAH 2 · TOKEN AKSES 1 PERANGKAT", "STEP 2 · SINGLE-DEVICE TOKEN")}</span>
+              </div>
+
+              {!briefingCompleted && (
+                <span className="inline-flex items-center gap-1 rounded border border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-warn)]">
+                  <Lock className="h-3 w-3" />
+                  {t("TERKUNCI", "LOCKED")}
+                </span>
+              )}
+            </div>
+
+            <h2 className="text-xl font-semibold text-[var(--text-primary)]">
+              {t("Masuk Ruang Tunggu Ujian", "Enter Examination Lobby")}
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)]">
+              {briefingCompleted
+                ? t(
+                    "Masukkan token akses pribadi dari Proctor. Setelah dipakai, sesi terkunci ke browser ini hingga ujian selesai atau di-reset.",
+                    "Enter the personal access token provided by your Proctor. Once claimed, your session is bound to this browser until submitted or reset."
+                  )
+                : t(
+                    "Terkunci — Selesaikan video briefing di atas terlebih dahulu untuk mengaktifkan input token peserta.",
+                    "Locked — Finish watching the briefing video above first to enable candidate token entry."
+                  )}
             </p>
           </div>
 
@@ -153,13 +284,14 @@ function JoinForm() {
               <input
                 id="candidate-token"
                 type="text"
+                disabled={!briefingCompleted}
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="TRIAL-XXXX-XXXX"
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                className="w-full rounded border border-[var(--border-hairline)] bg-[#090B0E] px-3.5 py-2.5 font-mono text-sm tracking-wider text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none"
+                className="w-full rounded border border-[var(--border-hairline)] bg-[#090B0E] px-3.5 py-2.5 font-mono text-sm tracking-wider text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-focus)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
               />
             </div>
 
@@ -182,15 +314,21 @@ function JoinForm() {
 
             <button
               type="submit"
-              disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded bg-[var(--status-clean)] px-4 py-2.5 text-sm font-semibold text-[#05130D] transition-opacity hover:opacity-90 disabled:opacity-50"
+              disabled={!briefingCompleted || submitting}
+              className="flex w-full items-center justify-center gap-2 rounded bg-[var(--status-clean)] px-4 py-2.5 text-sm font-semibold text-[#05130D] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <span>
-                {submitting
-                  ? t("Memverifikasi Token...", "Verifying Token...")
-                  : t("Verifikasi & Masuk Lobby", "Verify & Enter Lobby")}
+                {!briefingCompleted
+                  ? t("Tonton Video Briefing untuk Membuka Token", "Watch Briefing Video to Unlock")
+                  : submitting
+                    ? t("Memverifikasi Token...", "Verifying Token...")
+                    : t("Verifikasi & Masuk Lobby", "Verify & Enter Lobby")}
               </span>
-              <ArrowRight className="h-4 w-4" />
+              {!briefingCompleted ? (
+                <Lock className="h-4 w-4" />
+              ) : (
+                <ArrowRight className="h-4 w-4" />
+              )}
             </button>
           </form>
 
@@ -214,7 +352,7 @@ function JoinForm() {
               </span>
             </div>
           </div>
-        </div>
+        </section>
       </div>
     </main>
   );

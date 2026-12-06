@@ -253,8 +253,33 @@ test.describe("The Trial — Full End-to-End Flow", () => {
         adminPage.getByRole("button", { name: "MULAI UJIAN" })
       ).toBeVisible();
 
-      // 5. Candidate joins with token and verifies Lobby readiness + fullscreen handling
+      // 5. Candidate sees mandatory briefing video gate locking /join, completes briefing, then joins with token
       await candidatePage.goto("/join");
+      await expect(
+        candidatePage.getByRole("heading", {
+          name: "Tonton Video Briefing & Penjelasan The Trial",
+        })
+      ).toBeVisible();
+      await expect(candidatePage.locator("#candidate-token")).toBeDisabled();
+      await expect(
+        candidatePage.getByRole("button", {
+          name: "Tonton Video Briefing untuk Membuka Token",
+        })
+      ).toBeDisabled();
+
+      // Simulate completing the sequential watch in localStorage and reload to verify persistence unlock
+      await candidatePage.evaluate(() => {
+        window.localStorage.setItem(
+          "thetrial_briefing_completed_dggvq98zu7Y",
+          "completed"
+        );
+      });
+      await candidatePage.reload();
+      await expect(
+        candidatePage.getByText(/Video Briefing Selesai Ditonton/)
+      ).toBeVisible();
+      await expect(candidatePage.locator("#candidate-token")).toBeEnabled();
+
       await candidatePage.locator("#candidate-token").fill(tokenCode);
       await candidatePage
         .getByRole("button", { name: "Verifikasi & Masuk Lobby" })
